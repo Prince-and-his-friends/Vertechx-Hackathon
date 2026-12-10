@@ -336,27 +336,40 @@ def generate_vectors() -> dict:
         "epoch": epoch,
         "center": target_c,
         "ver": target_v,
+        "version": target_v,
         "index": target_idx,
         "items": target_items,
         "salt_hex": target_salt.hex(),
+        "comp_hash": target_comp.hex(),
         "comp_hash_hex": target_comp.hex(),
         "ct_blob_b64u": cc.b64u(target_ct_blob),
+        "ct_hash": target_ct_hash.hex(),
         "ct_sha256_hex": target_ct_hash.hex(),
+        "leaf": leaves[target_idx].hex(),
         "leaf_hex": leaves[target_idx].hex(),
         "pad_leaf_hex": pad_leaf.hex(),
+        "proof": [h.hex() for h in proof],
         "proof_hex": [h.hex() for h in proof],
+        "root": root.hex(),
         "root_hex": root.hex(),
         "root_fpr": cc.fingerprint(root),
         "root_sig_b64u": cc.b64u(root_sig),
         "sign_pub_b64u": cc.b64u(sign_pub),
     }
 
+    tampered_ct_blob = _flip_byte(target_ct_blob, 0)
+    tampered_ct_hash = hashlib.sha256(tampered_ct_blob).digest()
+    tampered_leaf = _merkle_leaf(epoch, target_c, target_v, target_comp, tampered_ct_hash)
     case_merkle_fail = {
         **case_merkle,
         "name": "merkle_tampered_ct",
         "expect": "fail",
         "failure_reason": "tampered_ct",
-        "ct_blob_b64u": cc.b64u(_flip_byte(target_ct_blob, 0)),
+        "ct_blob_b64u": cc.b64u(tampered_ct_blob),
+        "ct_hash": tampered_ct_hash.hex(),
+        "ct_sha256_hex": tampered_ct_hash.hex(),
+        "leaf": tampered_leaf.hex(),
+        "leaf_hex": tampered_leaf.hex(),
     }
 
     # Shamir 3-of-5 case over p = 2^521 - 1.
