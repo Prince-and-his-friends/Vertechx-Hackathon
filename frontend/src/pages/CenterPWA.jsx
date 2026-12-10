@@ -1,6 +1,6 @@
 // Owner: Bhavaneeth. Offline-capable Center PWA (/center/:id): onboarding, sync, unlock, RAM-only render, timer & receipts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { sha256 } from '@noble/hashes/sha2.js'
 import {
   AlertTriangle,
@@ -61,7 +61,7 @@ import {
 const EXAM_DURATION_S = 180 * 60
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
-function formatTimerHMS(seconds) {
+export function formatTimerHMS(seconds) {
   const s = Math.max(0, Math.floor(seconds))
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
@@ -69,12 +69,12 @@ function formatTimerHMS(seconds) {
   return [h, m, rem].map((v) => String(v).padStart(2, '0')).join(':')
 }
 
-function stripSmsPrefix(text) {
+export function stripSmsPrefix(text) {
   const trimmed = String(text || '').trim()
   return /^GP1\s+/i.test(trimmed) ? trimmed.replace(/^GP1\s+/i, '').trim() : trimmed
 }
 
-function measureReleaseInput(mode, value) {
+export function measureReleaseInput(mode, value) {
   const trimmed = String(value || '').trim()
   if (!trimmed) {
     return mode === 'voice'
@@ -106,7 +106,32 @@ function measureReleaseInput(mode, value) {
   }
 }
 
-async function verifyPackageSet(pkgBundle, pins, centerId) {
+export function validateCenterCardPayload(rawText, expectedCenterId) {
+  let parsed
+  try {
+    parsed = JSON.parse(String(rawText || '').trim())
+  } catch {
+    return { ok: false, code: 'BAD_CARD', message: 'Center card payload is not valid JSON.' }
+  }
+  if (parsed?.t !== 'center' || !parsed?.f || parsed?.c == null) {
+    return { ok: false, code: 'BAD_CARD', message: 'Not a center card QR payload (expected t:"center", c, f).' }
+  }
+  if (Number(parsed.c) !== Number(expectedCenterId)) {
+    return {
+      ok: false,
+      code: 'CENTER_MISMATCH',
+      message: `Center mismatch: scanned card is for Center ${parsed.c}, not Center ${expectedCenterId}.`,
+    }
+  }
+  try {
+    if (b64uDecode(parsed.f).length !== 32) throw new Error('bad length')
+  } catch {
+    return { ok: false, code: 'BAD_CARD', message: 'Center secret F must be 32 Base64URL bytes.' }
+  }
+  return { ok: true, card: parsed }
+}
+
+export async function verifyPackageSet(pkgBundle, pins, centerId) {
   if (!pkgBundle?.packages?.length || !pins?.root || !pins?.root_sig || !pins?.sign_pub) {
     return { ok: false, rootSigOk: false, rootFpr: '', versionsOk: {}, reason: 'No package synced yet' }
   }
@@ -405,32 +430,12 @@ export default function CenterPWA() {
   const handleOnboard = async (rawCardOverride) => {
     setBannerError(null)
     setNotice('')
-    const raw = (rawCardOverride ?? cardJsonInput).trim()
-    let parsed
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      setBannerError({ code: 'BAD_CARD', message: 'Center card payload is not valid JSON.' })
+    const validation = validateCenterCardPayload(rawCardOverride ?? cardJsonInput, centerId)
+    if (!validation.ok) {
+      setBannerError({ code: validation.code, message: validation.message })
       return
     }
-    if (parsed?.t !== 'center' || !parsed?.f || parsed?.c == null) {
-      setBannerError({ code: 'BAD_CARD', message: 'Not a center card QR payload (expected t:"center", c, f).' })
-      return
-    }
-    if (Number(parsed.c) !== centerId) {
-      setBannerError({
-        code: 'CENTER_MISMATCH',
-        message: `Center mismatch: scanned card is for Center ${parsed.c}, not Center ${centerId}.`,
-      })
-      return
-    }
-    try {
-      const fBytes = b64uDecode(parsed.f)
-      if (fBytes.length !== 32) throw new Error('bad length')
-    } catch {
-      setBannerError({ code: 'BAD_CARD', message: 'Center secret F must be 32 Base64URL bytes.' })
-      return
-    }
+    const parsed = validation.card
     if (!pinInput || pinInput.length < 4) {
       setBannerError({ code: 'BAD_PIN', message: 'Enter a center PIN of at least 4 characters.' })
       return
@@ -874,6 +879,18 @@ export default function CenterPWA() {
           </div>
 
           <div className="row-wrap">
+            {[1, 7, 123, 401].map((cid) => (
+              <Link
+                key={cid}
+                to={`/center/${cid}`}
+                className={`btn btn-sm ${cid === centerId ? 'btn-primary' : 'btn-ghost'}`}
+              >
+                Center {cid}{cid === 401 ? ' (Offline)' : cid === 1 ? ' (Online)' : ''}
+              </Link>
+            ))}
+          </div>
+
+          <div className="row-wrap">
             {card && <StatusBadge label={`Epoch ${card.e}`} tone="violet" />}
             {pkgBundle && (
               <StatusBadge
@@ -962,7 +979,16 @@ export default function CenterPWA() {
                   className="btn btn-primary"
                   onClick={() => startScanner('card', (text) => {
                     setCardJsonInput(text)
-                    handleOnboard(text)
+                    const check = validateCenterCardPayload(text, centerId)
+                    if (!check.ok) {
+                      setBannerError({ code: check.code, message: check.message })
+                      return
+                    }
+                    if (pinInput.length >= 4 && pinInput === pinConfirmInput) {
+                      handleOnboard(text)
+                    } else {
+                      setNotice(`Card QR scanned for Center ${check.card.c} (epoch ${check.card.e}). Set and confirm your center PIN below, then tap Save.`)
+                    }
                   })}
                 >
                   <Camera size={16} /> Scan Center Card QR

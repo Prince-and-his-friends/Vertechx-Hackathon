@@ -36,5 +36,6 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
 - Known limits:
   - Same honest limits as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; manual phone checks in Check #14 pending real-device HTTPS tunnel drill before C4 `main` push).
 
-## C3 — Hardening integration (`4fd138c` + `9afc627` + `10e1da0`)
+## C3 — Hardening integration (`4fd138c` + `9afc627` + `10e1da0`) & QA coverage
 - Merged `origin/zaahid` (`4fd138c`: `setup_ceremony` bank distinctness retry), `origin/prince` (`9afc627`: `excerpt_3` multi-paper overlap guard + distinctness retry), and `origin/sanmay` (`10e1da0`: `EXAM_CLOSED` `chain_head` banner + browser anchor verification) with zero conflicts.
+- Polished `CenterPWA.jsx` (two-step card QR scan notice before PIN entry, quick center-switch links `#1/#7/#123/#401`), expanded `frontend/src/lib/centerPwa.test.jsx` (`validateCenterCardPayload`, `measureReleaseInput`, v1/v2 `verifyPackageSet`, and `offlineStore` PBKDF2 PIN + plaintext guard + `resetSession()`), and expanded `backend/tests/test_scaffold.py` (`TIMELOCK=off` 404 gate, SPA traversal protection, and full `api_contract.md` route coverage).
