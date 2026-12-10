@@ -13,13 +13,15 @@ Requires Python 3.12+ and Node 20+.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+cd tools/tlock && npm ci && cd ../..
 cd frontend && npm ci && npm run build && cd ..
 uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
 Open http://localhost:8000 . Dev mode for the frontend: `cd frontend && npm run dev` (proxies `/api` to :8000).
 
-Tests: `pytest -q` · `python -m backend.verify_all` · `cd frontend && npm test && npm run check:vectors`
+- **P2 drand quicknet mode:** set `TIMELOCK=on` before starting `uvicorn` (requires `tools/tlock` dependencies and internet access to drand relays at round `R0`, or beacon upload via `POST /api/beacon`).
+- **Tests:** `pytest -q` · `python -m backend.verify_all` (add `--timelock` for live quicknet Check #7) · `cd frontend && npm test && npm run check:vectors`
 
 HTTPS for phones: `cloudflared tunnel --protocol http2 --url http://localhost:8000` (start once; never restart it during judging).
 
@@ -31,6 +33,7 @@ HTTPS for phones: `cloudflared tunnel --protocol http2 --url http://localhost:80
 | C1 vectors | done (`14 / 14` vectors PASS) |
 | C2 first integration | done (`policy-gate` tagged; `pytest` `29/29`, `vitest` `17/17`, `verify_all` `12/12` automated PASS) |
 | C3 full run | automated checks green; manual phone/HTTPS tunnel drill pending |
+| P2 time-lock | `tools/tlock` drand quicknet bridge merged from `origin/zaahid` behind `TIMELOCK=on`; `verify_all --timelock` exercises Check #7 live |
 | C4 code freeze | — |
 
 ## Honest limits

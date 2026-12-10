@@ -1134,6 +1134,9 @@ export default function CenterPWA() {
                   <span className="badge">Root Sig: {pkgCheck.rootSigOk ? 'OK' : 'FAIL'}</span>
                   <span className="badge">v1 Merkle: {pkgCheck.versionsOk?.[1] ? 'OK' : 'FAIL'}</span>
                   <span className="badge">v2 Merkle: {pkgCheck.versionsOk?.[2] ? 'OK' : 'FAIL'}</span>
+                  <span className={pins.timelock ? 'badge badge-green' : 'badge'}>
+                    {pins.timelock ? `drand Time-Lock: R0 #${pins.r0}` : 'Policy Gate (TIMELOCK off)'}
+                  </span>
                 </div>
               </div>
             )}
@@ -1188,6 +1191,11 @@ export default function CenterPWA() {
                   <div className="stack-sm">
                     <strong>{serverCountdown.code}</strong>
                     <span>{serverCountdown.message}</span>
+                    {pins?.timelock && pins?.r0 && (
+                      <span className="font-mono" style={{ fontSize: 12 }}>
+                        drand quicknet unlock round: R0 #{pins.r0}
+                      </span>
+                    )}
                     <Countdown t0={serverCountdown.t0} serverTime={serverCountdown.serverTime} label="Release T0" />
                   </div>
                 </div>

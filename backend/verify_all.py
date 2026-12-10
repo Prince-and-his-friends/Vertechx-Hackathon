@@ -26,6 +26,8 @@ from backend import crypto_core as cc
 from backend import main as backend_main
 from backend import merkle_ledger
 from backend import session_state as ss
+from backend import timelock as tl
+from backend.routers import release_routes as rr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -69,9 +71,23 @@ def _flip_byte(data: bytes, index: int) -> bytes:
     return bytes(buf)
 
 
+def _wait_for_release_open(client: TestClient, unlock_ts: int, timelock_on: bool, *, timeout_s: float = 20.0) -> dict[str, Any]:
+    if time.time() < unlock_ts:
+        time.sleep(max(0.5, unlock_ts - time.time() + (1.5 if timelock_on else 1.0)))
+    deadline = time.time() + timeout_s
+    st = client.get("/api/status").json()
+    while timelock_on and st.get("state") != "RELEASE_OPEN" and time.time() < deadline:
+        time.sleep(1.5)
+        st = client.get("/api/status").json()
+    return st
+
+
 def main() -> int:
+    timelock_on = "--timelock" in sys.argv or (
+        os.environ.get("TIMELOCK", "off").strip().lower() in ("on", "true", "1", "yes")
+    )
     records: dict[int, tuple[str, str, str]] = {}
-    env_keys = ("GHOST_DB", "ARTIFACTS_DIR", "T0_DELAY_S", "TIMELOCK", "ADMIN_PASSWORD", "ANALYST_PASSWORD")
+    env_keys = ("GHOST_DB", "ARTIFACTS_DIR", "T0_DELAY_S", "TIMELOCK", "TIMELOCK_DEMO_DELAY_S", "ADMIN_PASSWORD", "ANALYST_PASSWORD")
 
     def rec(num: int, status: str, label: str, detail: str = "") -> None:
         records[num] = (status, label, detail)
@@ -85,12 +101,16 @@ def main() -> int:
         old_env = {k: os.environ.get(k) for k in env_keys}
         os.environ["GHOST_DB"] = str(db_path)
         os.environ["ARTIFACTS_DIR"] = str(artifacts_dir)
-        os.environ["T0_DELAY_S"] = "3"
-        os.environ["TIMELOCK"] = "off"
+        os.environ["T0_DELAY_S"] = "18" if timelock_on else "3"
+        os.environ["TIMELOCK"] = "on" if timelock_on else "off"
+        os.environ["TIMELOCK_DEMO_DELAY_S"] = "12"
         os.environ["ADMIN_PASSWORD"] = "verify-admin-pw"
         os.environ["ANALYST_PASSWORD"] = "verify-analyst-pw"
 
         try:
+            rr._DEMO_ITEMS.clear()
+            rr._BEACON_CACHE.clear()
+            rr._BEACON_NEG_TS.clear()
             ss.reset_all(clear_challenges=True)
             with TestClient(backend_main.app) as client:
                 admin_tok = client.post(
@@ -110,6 +130,26 @@ def main() -> int:
                 setup_data = setup_res.json()
                 epoch = int(setup_data["epoch"])
                 t0 = int(setup_data["t0"])
+                status_setup = client.get("/api/status").json()
+                r0 = status_setup.get("r0")
+                unlock_ts = tl.round_unlock_time(int(r0)) if (timelock_on and r0 is not None) else t0
+                demo_id = None
+                demo_unlock_at = 0
+                tl_pre_ok = True
+                if timelock_on:
+                    try:
+                        assert status_setup.get("timelock") is True and r0 is not None, f"bad status_setup={status_setup}"
+                        assert int(r0) == tl.compute_r0(t0), f"r0={r0} != compute_r0({t0})"
+                        assert unlock_ts >= t0, f"unlock_ts={unlock_ts} < t0={t0}"
+                        assert ss.get_T() is None, "T remained in RAM after setup"
+                        d_res = client.post("/api/timelock/demo", json={"text": "VERIFY-TLOCK"}, headers=adm_hdr)
+                        assert d_res.status_code == 200, d_res.text
+                        demo_id = d_res.json()["id"]
+                        demo_unlock_at = int(d_res.json()["unlock_at"])
+                        d_st = client.get(f"/api/timelock/demo/{demo_id}", headers=adm_hdr).json()
+                        assert d_st["status"] == "locked" and d_st["relay_has_beacon"] is False and d_st["seconds_left"] > 0, f"bad d_st={d_st}"
+                    except Exception as exc:
+                        tl_pre_ok = f"demo/setup failed: {exc}"
 
                 t_cards = {i: _load_card(artifacts_dir, f"trustee_{i}.json") for i in range(1, 6)}
                 c401_card = _load_card(artifacts_dir, "center_401.json")
@@ -212,10 +252,24 @@ def main() -> int:
                     early = client.get(f"/api/release/{epoch}/401", headers=rel_hdr)
                     assert early.status_code == 409 and early.json()["detail"]["error"] == "RELEASE_NOT_BEFORE_T0"
 
-                    time.sleep(max(0.5, t0 - time.time() + 1.0))
-                    st_after = client.get("/api/status").json()
+                    if timelock_on and tl_pre_ok is True:
+                        try:
+                            early_b = tl.fetch_beacon(int(r0))
+                            assert not early_b.get("relay_has_beacon"), f"Early relay beacon unexpectedly ready for R0 {r0}"
+                            forged_b = client.post(
+                                "/api/beacon",
+                                json={"round": int(r0), "signature": "00" * 48},
+                                headers=adm_hdr,
+                            )
+                            assert forged_b.status_code == 422 and forged_b.json()["detail"]["error"] == "BAD_BEACON"
+                            assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+                        except Exception as exc:
+                            tl_pre_ok = f"pre-R0/forged-beacon check failed: {exc}"
+
+                    st_after = _wait_for_release_open(client, unlock_ts, timelock_on)
                     assert st_after["state"] == "RELEASE_OPEN"
                     assert ss.get_S() is None
+                    assert ss.get_T() is None
 
                     sw_body = json.dumps({"epoch": epoch, "revoke": 1, "new": 2}, separators=(",", ":")).encode("utf-8")
                     sw_hdr = _signed_headers(client, "trustee:1", t_cards[1]["k"], "POST", "/api/compromise", sw_body)
@@ -251,9 +305,7 @@ def main() -> int:
                     if st_now["state"] == "MERKLE_ANCHORED":
                         for tid in (1, 2, 3):
                             post_share(tid, "release", t_cards[tid]["rs"])
-                    if time.time() < t0:
-                        time.sleep(max(0.5, t0 - time.time() + 1.0))
-                    client.get("/api/status")
+                    _wait_for_release_open(client, unlock_ts, timelock_on)
                     rel_hdr2 = _signed_headers(client, "center:401", c401_auth_seed, "GET", f"/api/release/{epoch}/401")
                     tok_res = client.get(f"/api/release/{epoch}/401", headers=rel_hdr2)
                     if tok_res.status_code == 200:
@@ -312,7 +364,35 @@ def main() -> int:
                     rec(5, "FAIL", "5. Forged token, wrong F, tampered ciphertext, tampered tag rejected", str(exc))
 
                 # 7. Time-lock checks
-                rec(7, "NOT VERIFIED", "7. Time-lock checks", "TIMELOCK=off: policy gate")
+                if not timelock_on:
+                    rec(7, "NOT VERIFIED", "7. Time-lock checks", "TIMELOCK=off: policy gate")
+                else:
+                    try:
+                        assert tl_pre_ok is True, tl_pre_ok
+                        assert records.get(6, ("",))[0] == "PASS", "Epoch 1 timelock-gated release did not pass"
+                        if time.time() < demo_unlock_at:
+                            time.sleep(max(0.5, demo_unlock_at - time.time() + 1.5))
+                        demo_deadline = time.time() + 15.0
+                        d_open = client.get(f"/api/timelock/demo/{demo_id}", headers=adm_hdr).json()
+                        while d_open["status"] != "open" and time.time() < demo_deadline:
+                            time.sleep(1.5)
+                            d_open = client.get(f"/api/timelock/demo/{demo_id}", headers=adm_hdr).json()
+                        assert d_open["status"] == "open" and d_open["relay_has_beacon"] is True
+                        assert d_open["text"] == "VERIFY-TLOCK"
+                        mconn = sqlite3.connect(str(db_path))
+                        try:
+                            b_row = mconn.execute("SELECT r0, beacon FROM anchors WHERE epoch = ?", (epoch,)).fetchone()
+                            assert b_row is not None and b_row[0] == int(r0) and b_row[1]
+                            live_sig = str(b_row[1])
+                        finally:
+                            mconn.close()
+                        bad_sig = live_sig[:-2] + f"{int(live_sig[-2:], 16) ^ 1:02x}"
+                        assert client.post("/api/beacon", json={"round": int(r0), "signature": bad_sig}, headers=adm_hdr).status_code == 422
+                        assert client.post("/api/beacon", json={"round": int(r0) + 1, "signature": live_sig}, headers=adm_hdr).status_code == 422
+                        assert client.post("/api/beacon", json={"round": int(r0), "signature": live_sig}, headers=adm_hdr).status_code == 200
+                        rec(7, "PASS", f"7. Time-lock checks (drand quicknet live R0 #{r0}, BLS verified, demo open)")
+                    except Exception as exc:
+                        rec(7, "FAIL", "7. Time-lock checks", str(exc))
 
                 # 8. JS <-> Python vectors subprocess
                 try:
@@ -428,7 +508,7 @@ def main() -> int:
                         assert r_arm.status_code == 200
                     if time.time() < t0:
                         time.sleep(max(0.5, t0 - time.time() + 1.0))
-                    st2 = client.get("/api/status").json()
+                    st2 = _wait_for_release_open(client, unlock_ts, timelock_on)
                     assert st2["state"] == "RELEASE_OPEN"
                     rel2 = client.get(
                         f"/api/release/{epoch}/401",
@@ -489,6 +569,8 @@ def main() -> int:
                     assert r_hard2.status_code == 200 and r_hard2.json()["epoch"] == epoch + 1
                     ep2 = int(r_hard2.json()["epoch"])
                     t0_ep2 = int(r_hard2.json()["t0"])
+                    r0_ep2 = client.get("/api/status").json().get("r0")
+                    unlock_ep2 = tl.round_unlock_time(int(r0_ep2)) if (timelock_on and r0_ep2 is not None) else t0_ep2
                     old_hdr = _signed_headers(client, "center:1", c1_auth_seed, "GET", "/api/centers/1/sync")
                     r_old_sync = client.get("/api/centers/1/sync", headers=old_hdr)
                     assert r_old_sync.status_code == 401 and r_old_sync.json()["detail"]["error"] == "BAD_SIGNATURE"
@@ -513,6 +595,7 @@ def main() -> int:
                             assert sw2_res.json()["switched"] is True and sw2_res.json()["active_version"] == 2
                     if time.time() < t0_ep2:
                         time.sleep(max(0.5, t0_ep2 - time.time() + 1.0))
+                    _wait_for_release_open(client, unlock_ep2, timelock_on)
                     sync2 = client.get(
                         "/api/centers/401/sync",
                         headers=_signed_headers(client, "center:401", c2_401_seed, "GET", "/api/centers/401/sync"),
@@ -550,6 +633,9 @@ def main() -> int:
                 rec(14, "NOT VERIFIED", "14. Manual checklist: " + "; ".join(MANUAL_ITEMS), "manual")
 
         finally:
+            rr._DEMO_ITEMS.clear()
+            rr._BEACON_CACHE.clear()
+            rr._BEACON_NEG_TS.clear()
             ss.reset_all(clear_challenges=True)
             for k, v in old_env.items():
                 if v is None:
