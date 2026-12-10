@@ -9,7 +9,18 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+
+try:
+    from shared.schemas import AnalyzeRequest, Preset, TamperRequest, TamperResponse
+except ImportError:  # pragma: no cover
+    from pydantic import BaseModel
+
+    class AnalyzeRequest(BaseModel):  # type: ignore[no-redef]
+        text: str | None = None
+        preset: str | None = None
+
+    class TamperRequest(BaseModel):  # type: ignore[no-redef]
+        mode: str
 
 try:
     from backend import forensics, merkle_ledger
@@ -19,15 +30,6 @@ except ImportError:  # pragma: no cover
 
 router = APIRouter(tags=["forensics"])
 _PRESET_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
-
-
-class AnalyzeRequest(BaseModel):
-    text: str | None = None
-    preset: str | None = None
-
-
-class TamperRequest(BaseModel):
-    mode: str
 
 
 def _import_backend(name: str):
@@ -61,11 +63,25 @@ def _verify_role(required_role: str, authorization: str | None) -> dict[str, Any
 
     # Support Zaahid's auth.py helper conventions dynamically
     user: Any = None
+    found_helper = False
     for fn_name in ("verify_bearer", "verify_token", "decode_token", "get_user_from_token"):
         fn = getattr(auth_mod, fn_name, None)
         if callable(fn):
             user = fn(token)
+            found_helper = True
             break
+
+    if not found_helper:
+        dep_name = "require_admin" if required_role == "admin" else "require_analyst"
+        dep = getattr(auth_mod, dep_name, None)
+        if callable(dep):
+            import inspect
+            try:
+                sig = inspect.signature(dep)
+                res = dep(authorization) if len(sig.parameters) >= 1 else dep()
+                return res if isinstance(res, dict) else {"role": required_role}
+            except NotImplementedError:
+                pass
 
     if user is None:
         raise HTTPException(

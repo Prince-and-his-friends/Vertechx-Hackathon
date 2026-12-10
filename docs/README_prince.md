@@ -1,6 +1,6 @@
 # GHOST PAPER — Prince's Backend Documentation (Papers, Integrity, Forensics)
 
-**Branch:** `prince` (built against `shared/CONTRACT.md` and `shared/api_contract.md` while waiting for C0 scaffold on `main`).
+**Branch:** `prince` (merged `origin/main` `0794e87` C0 scaffold).
 
 ---
 
