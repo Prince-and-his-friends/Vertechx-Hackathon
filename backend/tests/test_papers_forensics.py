@@ -231,10 +231,13 @@ def test_papers_constraints_irt_and_watermark(generated_bundle):
     # Independent validator passes
     paper_engine.validate_all(bank, papers, epoch, wk)
 
-    # IRT spread <= 0.5 at -1, 0, +1 for both versions
+    # IRT spread <= 0.5 at -1, 0, +1 for both versions + sensitivity shape
     for v_str in ("1", "2"):
         for theta_str in ("-1", "0", "1"):
             assert fairness["versions"][v_str]["theta"][theta_str]["spread"] <= 0.5
+    assert fairness["sensitivity"] is not None
+    assert fairness["sensitivity"]["runs"] == 20
+    assert set(fairness["sensitivity"]["worst"].keys()) == {"-1", "0", "1"}
 
     # Watermark determinism & non-canonical invariant
     for (c, v), items in papers.items():
@@ -681,4 +684,100 @@ def test_routers_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gen
     r_ver = client.post("/api/audit/verify", headers={"Authorization": "Bearer ana"})
     assert r_ver.status_code == 200
     assert r_ver.json()["ok"] is True
+
+
+def test_parse_leaked_text_variants():
+    sample = (
+        "Q1) First stem line\n\n"
+        "(a) opt one\n(b) opt two\n(c) opt three\n(d) opt four\n\n"
+        "2. Second stem line\n"
+        "A. alpha\nB. beta\nC. gamma\nD. delta\n"
+        "3: Third stem line\n"
+        "1) one\n2) two\n3) three\n4) four"
+    )
+    items = forensics.parse_leaked_text(sample)
+    assert len(items) == 3
+    assert items[0]["stem"] == "First stem line"
+    assert items[0]["options"] == ["opt one", "opt two", "opt three", "opt four"]
+    assert items[1]["stem"] == "Second stem line"
+    assert items[1]["options"] == ["alpha", "beta", "gamma", "delta"]
+    assert items[2]["stem"] == "Third stem line"
+    assert items[2]["options"] == ["one", "two", "three", "four"]
+
+
+def test_forensics_inconclusive_cases(generated_bundle):
+    bank = generated_bundle["bank"]
+    bank_by_id = generated_bundle["bank_by_id"]
+    papers = generated_bundle["papers"]
+    archive = {
+        "questions": bank,
+        "paper_questions": {f"{c}-{v}": [[q, p] for q, p in items] for (c, v), items in papers.items()},
+        "salts": {},
+        "answer_keys": {},
+        "watermark_key": generated_bundle["wk"].hex(),
+    }
+
+    # 1) <= 2 matched questions -> INCONCLUSIVE
+    p7 = papers[(7, 1)]
+    two_blocks = []
+    for idx, (qid, perm) in enumerate(p7[:2], start=1):
+        q = bank_by_id[qid]
+        opts = [q["options"][i] for i in paper_engine.PERMS[perm]]
+        two_blocks.append(f"{idx}. {q['text']}\nA) {opts[0]}\nB) {opts[1]}\nC) {opts[2]}\nD) {opts[3]}")
+    res_two = forensics.analyze_archive_leak("\n\n".join(two_blocks), archive, "00" * 32)
+    assert res_two["verdict"] == "INCONCLUSIVE"
+    assert res_two["tier"] is None
+
+    # 2) Near-tie (gap < 1.0): 3 canonical-ordered questions shared identically by two papers
+    p7_qids = [qid for qid, _ in p7]
+    shared_3 = None
+    for c_alt in range(1, 501):
+        if c_alt == 7:
+            continue
+        alt_set = {qid for qid, _ in papers[(c_alt, 1)]}
+        common = [qid for qid in p7_qids if qid in alt_set]
+        if len(common) >= 3:
+            shared_3 = common[:3]
+            break
+    assert shared_3 is not None
+    tie_blocks = []
+    for idx, qid in enumerate(shared_3, start=1):
+        q = bank_by_id[qid]
+        tie_blocks.append(
+            f"{idx}. {q['text']}\nA) {q['options'][0]}\nB) {q['options'][1]}\nC) {q['options'][2]}\nD) {q['options'][3]}"
+        )
+    res_tie = forensics.analyze_archive_leak("\n\n".join(tie_blocks), archive, "00" * 32)
+    assert res_tie["verdict"] == "INCONCLUSIVE"
+    assert res_tie["gap"] < 1.0
+    assert res_tie["tier"] is None
+
+
+def test_audit_first_row_delete_and_multi_soft_reset(tmp_path: Path):
+    conn = _create_temp_db(tmp_path / "audit_multi.db")
+    try:
+        epoch = 2
+        audit_logger.init_epoch(conn, epoch)
+        conn.execute("INSERT INTO meta (key, value) VALUES ('epoch', '2')")
+        assert audit_logger.verify(conn, epoch=epoch)["ok"] is True
+
+        audit_logger.append(conn, "MERKLE_ANCHORED", {"epoch": epoch}, checkpoint=True, epoch=epoch, ts=100)
+        audit_logger.append(conn, "SOFT_RESET", {"epoch": epoch, "n": 1}, checkpoint=True, epoch=epoch, ts=101)
+        audit_logger.append(conn, "SOFT_RESET", {"epoch": epoch, "n": 2}, checkpoint=True, epoch=epoch, ts=102)
+        audit_logger.append(conn, "AUDIT_DONE", {"epoch": epoch}, checkpoint=True, epoch=epoch, ts=103)
+        conn.commit()
+
+        v_ok = audit_logger.verify(conn, epoch=epoch)
+        assert v_ok["ok"] is True
+        assert v_ok["length"] == 4
+        assert v_ok["checkpoints"] == 4
+
+        # Deleting genesis row 1 must be caught
+        conn.execute("DELETE FROM audit_log WHERE id = 1")
+        v_del = audit_logger.verify(conn, epoch=epoch)
+        assert v_del["ok"] is False
+        assert v_del["first_bad_id"] == 2
+    finally:
+        conn.close()
+
+
 

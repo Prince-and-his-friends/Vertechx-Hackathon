@@ -67,6 +67,7 @@
     - `θ = -1`: min `26.0346`, max `26.5083`, spread **`0.4737`**
     - `θ =  0`: min `44.3300`, max `44.8037`, spread **`0.4737`**
     - `θ = +1`: min `62.7761`, max `63.2549`, spread **`0.4788`**
+- **IRT Sensitivity (±0.5 uniform noise on every `b`, 20 runs):** `worst = {"-1": 3.9005, "0": 4.3056, "1": 4.0271}`, `runs = 20`.
 - **Option-evidence unit checks:** `O(9/12 matching) = 20.223` (`≈ +20.2`), `O(0/12 matching) = -1.511` (`≈ -1.5`).
 
 ### Forensics Preset Results (All 10 P0 + P1 Presets)
@@ -79,7 +80,7 @@
 | `fabricated` | `LIKELY_FABRICATED` | `LIKELY_FABRICATED` | `None` | `0.0` | `None` |
 | `collusion_3` | `MIXED_SOURCES` | `MIXED_SOURCES` | `HIGH` | `32.0996` | `(7, 1)` |
 | `assembled` | `LIKELY_FABRICATED` | `LIKELY_FABRICATED` | `None` | `1.1355` | `(384, 1)` |
-| `setter_side` | `SETTER_SIDE_LEAK` | `SETTER_SIDE_LEAK` | `LOW` | `-2.8134` | `(5, 1)` |
+| `setter_side` | `SETTER_SIDE_LEAK` | `SETTER_SIDE_LEAK` | `LOW` | `0.0` | `(5, 1)` |
 | `reordered_full` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `61.8295` | `(7, 1)` |
 | `reordered_partial` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `98.5794` | `(7, 1)` |
 | `excerpt_3` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `MEDIUM` | `2.8134` | `(7, 1)` |
@@ -90,6 +91,6 @@
 1. `AuditKey` lives on the server, so a full server compromise can forge later checkpoints; history is fixed only up to a published chain head.
 2. IRT spread `<= 0.5` holds under synthetic difficulty estimates (`D_setter`, `D_system`); real exams require pilot calibration.
 3. A forensic tier measures the score gap to the runner-up, never a probability of guilt. Every forensic result carries: *"A result names a paper copy, never a guilty person."*
-4. Forensics currently supports pasted text and presets (P0/P1); PDF parsing and IRT sensitivity runs are P2 scope.
+4. Forensics supports pasted text and presets (P0/P1); PDF parsing (`pymupdf`) is P2 scope. IRT sensitivity (20 runs) is reported in `GET /api/fairness`.
 5. `test_merkle_against_shared_test_vectors_if_present` skipped locally until `shared/test_vectors.json` is generated and merged from Zaahid.
 

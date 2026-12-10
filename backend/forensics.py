@@ -200,26 +200,48 @@ def parse_leaked_text(text: str) -> list[dict[str, Any]]:
         lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
         if not lines:
             continue
+
+        # If a blank line separated stem from its options, attach options to prior stem-only item
+        if parsed and not parsed[-1]["options"] and _OPT_LINE_RE.match(lines[0]):
+            extra_opts: list[str] = []
+            for ln in lines:
+                m = _OPT_LINE_RE.match(ln)
+                if m:
+                    extra_opts.append(m.group(3).strip())
+                elif len(extra_opts) < 4:
+                    extra_opts.append(ln)
+            parsed[-1]["options"] = extra_opts[:4]
+            continue
+
         stem_parts: list[str] = []
         opts: list[str] = []
         in_opts = False
+
+        def _flush() -> None:
+            if not stem_parts:
+                return
+            raw_stem = " ".join(stem_parts)
+            stem = _STEM_PREFIX_RE.sub("", raw_stem).strip()
+            if stem:
+                parsed.append({"stem": stem, "options": opts[:4]})
+            stem_parts.clear()
+            opts.clear()
+
         for ln in lines:
             m = _OPT_LINE_RE.match(ln)
+            if in_opts and (len(opts) >= 4 or not m) and _STEM_PREFIX_RE.match(ln) and len(opts) >= 2:
+                _flush()
+                in_opts = False
+                stem_parts.append(ln)
+                continue
             if m and (stem_parts or in_opts):
                 in_opts = True
                 opts.append(m.group(3).strip())
             elif not in_opts:
                 stem_parts.append(ln)
-            else:
-                # Continuation of option or extra noise
-                if len(opts) < 4:
-                    opts.append(ln)
-        if not stem_parts:
-            continue
-        raw_stem = " ".join(stem_parts)
-        stem = _STEM_PREFIX_RE.sub("", raw_stem).strip()
-        if stem:
-            parsed.append({"stem": stem, "options": opts[:4]})
+            elif len(opts) < 4:
+                opts.append(ln)
+        _flush()
     return parsed
 
 
@@ -553,6 +575,9 @@ def analyze_archive_leak(
     else:
         verdict = "LIKELY_FABRICATED"
         notes.append("Matched questions are scattered across many papers and setters with no coherent source.")
+
+    if not covers_90 and gap < 0.0:
+        gap = 0.0
 
     # Tier assignment
     tier: str | None
