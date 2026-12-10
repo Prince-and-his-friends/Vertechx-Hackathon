@@ -682,3 +682,23 @@ def test_routers_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gen
     assert r_ver.status_code == 200
     assert r_ver.json()["ok"] is True
 
+
+def test_parse_leaked_text_variants():
+    sample = (
+        "Q1) First stem line\n\n"
+        "(a) opt one\n(b) opt two\n(c) opt three\n(d) opt four\n\n"
+        "2. Second stem line\n"
+        "A. alpha\nB. beta\nC. gamma\nD. delta\n"
+        "3: Third stem line\n"
+        "1) one\n2) two\n3) three\n4) four"
+    )
+    items = forensics.parse_leaked_text(sample)
+    assert len(items) == 3
+    assert items[0]["stem"] == "First stem line"
+    assert items[0]["options"] == ["opt one", "opt two", "opt three", "opt four"]
+    assert items[1]["stem"] == "Second stem line"
+    assert items[1]["options"] == ["alpha", "beta", "gamma", "delta"]
+    assert items[2]["stem"] == "Third stem line"
+    assert items[2]["options"] == ["one", "two", "three", "four"]
+
+

@@ -79,7 +79,7 @@
 | `fabricated` | `LIKELY_FABRICATED` | `LIKELY_FABRICATED` | `None` | `0.0` | `None` |
 | `collusion_3` | `MIXED_SOURCES` | `MIXED_SOURCES` | `HIGH` | `32.0996` | `(7, 1)` |
 | `assembled` | `LIKELY_FABRICATED` | `LIKELY_FABRICATED` | `None` | `1.1355` | `(384, 1)` |
-| `setter_side` | `SETTER_SIDE_LEAK` | `SETTER_SIDE_LEAK` | `LOW` | `-2.8134` | `(5, 1)` |
+| `setter_side` | `SETTER_SIDE_LEAK` | `SETTER_SIDE_LEAK` | `LOW` | `0.0` | `(5, 1)` |
 | `reordered_full` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `61.8295` | `(7, 1)` |
 | `reordered_partial` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `98.5794` | `(7, 1)` |
 | `excerpt_3` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `MEDIUM` | `2.8134` | `(7, 1)` |
