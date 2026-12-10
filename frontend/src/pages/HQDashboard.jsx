@@ -227,7 +227,7 @@ export default function HQDashboard() {
     try {
       const res = await closeExam();
       setCloseExamResult(res);
-      await refreshStatus();
+      await Promise.all([refreshStatus(), loadStaticData()]);
     } catch (err) {
       setError(err);
     } finally {
@@ -546,11 +546,16 @@ export default function HQDashboard() {
                 )}
               </div>
 
-              {closeExamResult?.chain_head && (
+              {(closeExamResult?.chain_head ||
+                ((status?.state === 'EXAM_CLOSED' || status?.state === 'AUDIT_DONE') &&
+                  anchor?.chain_head)) && (
                 <div className="banner banner-info">
                   <div className="stack-sm">
                     <strong>Exam closed — publish chain head to the Gist:</strong>
-                    <HashText value={closeExamResult.chain_head} label="chain_head" />
+                    <HashText
+                      value={closeExamResult?.chain_head || anchor?.chain_head}
+                      label="chain_head"
+                    />
                   </div>
                 </div>
               )}
