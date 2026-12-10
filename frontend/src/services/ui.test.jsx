@@ -1,0 +1,100 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { expect, test } from 'vitest';
+import App from '../App.jsx';
+import { ByteMeter } from '../components/ByteMeter.jsx';
+import { Countdown } from '../components/Countdown.jsx';
+import { ErrorBanner } from '../components/ErrorBanner.jsx';
+import { HashText } from '../components/HashText.jsx';
+import { QuorumMeter } from '../components/QuorumMeter.jsx';
+import { StatePipeline } from '../components/StatePipeline.jsx';
+import AuditMerkleView from '../pages/AuditMerkleView.jsx';
+import ForensicsLab from '../pages/ForensicsLab.jsx';
+import HQDashboard from '../pages/HQDashboard.jsx';
+import TrusteePortal from '../pages/TrusteePortal.jsx';
+import { ApiError } from './api.js';
+
+// Minimal browser globals for Node SSR render verification
+const store = new Map();
+if (typeof globalThis.sessionStorage === 'undefined') {
+  globalThis.sessionStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+    clear: () => store.clear(),
+  };
+}
+
+test('HUD components render cleanly with expected labels and states', () => {
+  const qHtml = renderToStaticMarkup(<QuorumMeter label="Release Quorum" count={3} threshold={3} />);
+  expect(qHtml).toContain('3/3');
+  expect(qHtml).toContain('ARMED');
+
+  const bHtml = renderToStaticMarkup(<ByteMeter bytes={116} limit={200} chars={155} />);
+  expect(bHtml).toContain('116 / 200 B');
+  expect(bHtml).toContain('155 chars');
+
+  const pHtml = renderToStaticMarkup(<StatePipeline currentState="MERKLE_ANCHORED" />);
+  expect(pHtml).toContain('MERKLE_ANCHORED');
+  expect(pHtml).toContain('AUDIT_DONE');
+
+  const hHtml = renderToStaticMarkup(<HashText value="0123456789abcdef0123456789abcdef" />);
+  expect(hHtml).toContain('01234567');
+
+  const cHtml = renderToStaticMarkup(<Countdown t0={1796880200} serverTime={1796880000} />);
+  expect(cHtml).toContain('T-03:20');
+
+  const t0ErrHtml = renderToStaticMarkup(
+    <ErrorBanner error={new ApiError('RELEASE_NOT_BEFORE_T0', 'Too early', { t0: 1796880000 })} />,
+  );
+  expect(t0ErrHtml).toContain('Quorum met. Release opens at T0');
+
+  const tamperHtml = renderToStaticMarkup(
+    <ErrorBanner
+      error={new ApiError('TAMPER_DETECTED', 'Failed', { bad_leaves: [{ center: 7, version: 1 }] })}
+    />,
+  );
+  expect(tamperHtml).toContain('tamper-alert-shell');
+  expect(tamperHtml).toContain('Center 7 v1');
+});
+
+test('All four Sanmay pages and App router render without runtime errors', () => {
+  const hqHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/hq']}>
+      <HQDashboard />
+    </MemoryRouter>,
+  );
+  expect(hqHtml).toContain('HQ Mission Control');
+  expect(hqHtml).toContain('GHOST PAPER');
+
+  const trusteeHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/trustee']}>
+      <TrusteePortal />
+    </MemoryRouter>,
+  );
+  expect(trusteeHtml).toContain('1. Trustee Card');
+  expect(trusteeHtml).toContain('Approve Release');
+
+  const forensicsHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/forensics']}>
+      <ForensicsLab />
+    </MemoryRouter>,
+  );
+  expect(forensicsHtml).toContain('A result names a paper copy, never a guilty person.');
+  expect(forensicsHtml).toContain('Tamper Framing Demo');
+
+  const auditHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/audit']}>
+      <AuditMerkleView />
+    </MemoryRouter>,
+  );
+  expect(auditHtml).toContain('10-Level Merkle Proof Visualizer');
+  expect(auditHtml).toContain('Verify chain');
+
+  const appHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/hq']}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(appHtml.length).toBeGreaterThan(0);
+});

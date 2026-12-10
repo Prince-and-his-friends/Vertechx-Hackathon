@@ -46,7 +46,7 @@
 
 ## Verification & Checks
 
-- **Tests:** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` 4/4 passed (covering all 10 forensic preset IDs, `AuditVerifyResponse` boolean `checkpoints_ok`, v2 switch, soft reset, P2 timelock, snapshot JSON, and error codes).
+- **Tests:** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (4/4) and `src/services/ui.test.jsx` (2/2) passed (covering all 10 forensic preset IDs, `AuditVerifyResponse` boolean `checkpoints_ok`, v2 switch, soft reset, P2 timelock, snapshot JSON, error codes, and React SSR rendering of all 4 pages & HUD components).
 - **Production Build:** `npm run build` (`vite build`) — builds cleanly with PWA v2.0.0 (`dist/sw.js`, `dist/manifest.webmanifest`).
 - **Contract Cross-Check:** Verified all endpoints and JSON shapes against `shared/schemas.py`, `origin/zaahid` routers, and `origin/prince` routers (`clean`, `altered`, `collusion_2`, `fabricated` presets; boolean `checkpoints_ok`).
 - **Ownership Check:** Every modified/added file belongs strictly to Sanmay (`CONTRACT.md` §3); zero edits to Bhavaneeth's, Zaahid's, Prince's, or `shared/` files.
