@@ -10,14 +10,22 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
 ## C1 — Browser crypto, offline store, signed fetch, QR scanner, center API, vector checker
 - Added `frontend/src/lib/webcrypto.js`: Base64URL (unpadded) & hex codecs, HKDF-SHA256 (empty salt), Ed25519 key derivation (`deriveAuthKey`, `pubFromSeed`) and canonical `GHOST-REQ-V1` request signing (`signRequest`), 116 B / 155-char token parsing & Ed25519 verification (`parseToken`, `verifyToken`), 36-char Crockford + Luhn mod 32 voice-code decoding (`decodeVoiceCode`, `encodeVoiceCode`), AES-256-GCM DEK unwrap & paper decryption with 7-byte AAD (`openPaper`), 1,024-leaf / 10-hash Merkle verification (`verifyMerkle`), root signature verification (`verifyRootSig`), key/root `fingerprint`, and HMAC seat code (`seatCode`).
 - Added `frontend/src/lib/signedFetch.js`: `GET /api/challenge` + `signRequest` + `X-Ghost-*` headers with `cache: 'no-store'`.
-- Added `frontend/src/lib/offlineStore.js`: isolated `idb-keyval` IndexedDB stores per vault item (`center-card`, `package`, `pins`, `timer`, `receipts`, `pin-hash`, `trustee-card`), PBKDF2-SHA256 center PIN hashing, `resetSession()`, and a defensive guard rejecting plaintext `questions` persistence.
+- Added `frontend/src/lib/offlineStore.js`: isolated `idb-keyval` IndexedDB stores per vault item (`center-card`, `package`, `pins`, `timer`, `receipts`, `pin-hash`, `trustee-card`), PBKDF2-SHA256 center PIN hashing, `resetSession()`, `saveReceipts()`, and a guard rejecting plaintext `questions` persistence.
 - Added `frontend/src/lib/qrScan.js`: `html5-qrcode` rear-camera (`facingMode: 'environment'`) wrapper returning an idempotent `stop` function (requires HTTPS on phones).
 - Added `frontend/src/lib/centerApi.js`: `sync(c)`, `fetchToken(epoch, c)`, and `postReceipts(c, list)` using `signedFetch` with `center:c` and `CenterApiError` preserving backend `detail` codes/extras.
 - Implemented `frontend/scripts/check_vectors.mjs` (Node 20+ CLI runner validating pass/fail vector cases, including real CenterPWA rejection paths for negative unlock vectors and BigInt Shamir combine over 2^521 - 1) and unit tests in `frontend/src/lib/webcrypto.test.js`.
-- Merged `origin/zaahid` (`e71d7d4`) into `bhavaneeth` with zero conflicts.
-- Test results:
-  - `node frontend/scripts/check_vectors.mjs`: `PASS 14 / FAIL 0` against `shared/test_vectors.json`.
-  - `cd frontend && npm test`: `9/9` passed (`src/lib/webcrypto.test.js`).
-  - `cd frontend && npm run build`: succeeded (`vite v8.4.2`, `PWA v2.0.0`, 14 precache entries).
-  - `pytest -q`: `14 passed, 2 failed` in Zaahid's `backend/tests/test_crypto_release.py` (`test_release_gate_five_shares_before_t0_bad_share_and_unlock`, `test_v2_switch_archive_quorum_receipts_and_reset_hygiene`) due to `T0_DELAY_S=2` expiring during setup + bad-share tests before the 5 valid shares arrived (`CROSS-TEAM REQUEST -> Zaahid`).
-- Known limits: Same as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; `CenterPWA.jsx` UI still C0 stub until C2).
+- Pushed `b393e2d` to `origin/bhavaneeth`.
+
+## C2 + P1 — CenterPWA, integration merges, and `verify_all.py`
+- Merged `origin/zaahid` (`cdec54e`), `origin/prince` (`f2b0fc2`), and `origin/sanmay` (`182d4b3`) into `bhavaneeth` with zero conflicts.
+- Implemented `frontend/src/pages/CenterPWA.jsx` (`/center/:id`) using Sanmay's ASTRA components/theme (`NavShell`, `GlassCard`, `ByteMeter`, `Countdown`, `ErrorBanner`, `HashText`, `Modal`, `StatusBadge`):
+  - P0 onboarding (QR scan or JSON paste, `c === :id` check, PBKDF2 PIN set twice).
+  - P0 online sync & offline Merkle verification (`verifyRootSig` + `verifyMerkle` on both v1 & v2, root & `sign_pub` fingerprints with `"Compare with the public Gist before the exam"`).
+  - P0 offline unlock (QR scan, pasted 155-char token / `GP1` SMS, 36-char voice code, live byte/char meter, CONTRACT §6 check order, distinct `"Invalid code"` vs `"Code doesn't open this center's paper"` errors, plus online `"Get release from server"` with T0 countdown).
+  - P0 RAM-only 90-question rendering with invigilator seat count & 7-char `seatCode`.
+  - P1 180-minute exam timer (`max(wall-clock, monotonic performance.now() deltas)` checkpointed every 10s, backward clock-jump warning, reload reopen logging + PIN lock screen), queued/synced receipts, PIN-protected `"Reset session"`, `"Restore from backup"`, and offline v2 fallback.
+- Added `frontend/src/lib/centerPwa.test.jsx` for SSR render verification of `/center/:id` and invalid center guard.
+- Implemented `backend/verify_all.py` (14-point automated verification runner on fresh temp DB with `T0_DELAY_S=3`).
+- Known limits / cross-team findings:
+  - `backend/verify_all.py` Check #6 fails under `T0_DELAY_S=3` because `backend/setup_ceremony.py` computes `t0 = now + T0_DELAY_S` at Step 3 before sealing 1,000 papers, building presets, and writing 1,005 cards (~8–10s), so `t0` is already in the past when setup returns (`CROSS-TEAM REQUEST -> Zaahid`).
+  - Same honest limits as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; manual phone checks unverified in headless CI).

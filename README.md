@@ -27,12 +27,23 @@ HTTPS for phones: `cloudflared tunnel --protocol http2 --url http://localhost:80
 
 | Checkpoint | Status |
 |---|---|
-| C0 scaffold | done |
-| C1 vectors | — |
-| C2 first integration | — |
+| C0 scaffold | done (`0794e87` on `main`, `bhavaneeth`, `backup`) |
+| C1 vectors | done (`14 / 14` vectors PASS) |
+| C2 first integration | integrated on `bhavaneeth` (pending Zaahid `T0` timing fix for `verify_all` check #6 before tagging `policy-gate` / updating `backup`) |
 | C3 full run | — |
 | C4 code freeze | — |
 
 ## Honest limits
 
-See CONTRACT §10. While `TIMELOCK=off`: "Release is a policy gate on the server clock, not time-lock encryption; any 3 trustees could open early. Production adds a drand time-lock."
+While `TIMELOCK=off`:
+> "Release is a policy gate on the server clock, not time-lock encryption; any 3 trustees could open early. Production adds a drand time-lock."
+
+*(Pitch-deck slides 1–3 must use this exact policy-gate wording while `TIMELOCK=off`.)*
+
+1. With `TIMELOCK=off`, release is a server-clock policy gate rather than time-lock encryption.
+2. HQ issued `F`, so on-device X25519 keys are a post-hackathon upgrade; the setup host knows `S`, `A`, `T`, every `F`, and every `TrusteeKey` during setup.
+3. `AuditKey` lives on the server, so a server compromise can forge later checkpoints; history is fixed only up to a published chain head.
+4. After release the decrypted paper sits in browser memory and can be read through DevTools; the center PIN and exam timer are client-side checks.
+5. The IRT spread ≤ 0.5 result holds under the synthetic difficulty estimates; real deployment needs pilot calibration.
+6. A forensic tier measures the gap to the runner-up, not a probability of guilt; a result names a paper copy, never a person.
+7. Secret memory wipe is best-effort in Python.

@@ -88,6 +88,10 @@ export async function getReceipts() {
   return (await get(KEY, storeFor('receipts'))) ?? []
 }
 
+export async function saveReceipts(list) {
+  return set(KEY, Array.isArray(list) ? list : [], storeFor('receipts'))
+}
+
 export async function clearReceipts() {
   return del(KEY, storeFor('receipts'))
 }
