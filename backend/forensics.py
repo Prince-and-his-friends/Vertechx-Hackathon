@@ -18,10 +18,11 @@ from rapidfuzz import fuzz
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 try:
-    from backend import merkle_ledger, paper_engine
+    from backend import merkle_ledger, paper_engine, seeder
 except ImportError:  # pragma: no cover
     import merkle_ledger  # type: ignore[import-not-found]
     import paper_engine  # type: ignore[import-not-found]
+    import seeder  # type: ignore[import-not-found]
 
 DISCLAIMER: str = "A result names a paper copy, never a guilty person."
 LAMBDAS: tuple[float, ...] = (0.1, 0.5, 0.9, 1.0)
@@ -190,27 +191,93 @@ def option_evidence(match_flags: list[int]) -> float:
 
 _STEM_PREFIX_RE = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
 _OPT_LINE_RE = re.compile(r"^\s*(?:\(([A-Da-d1-4])\)|([A-Da-d1-4])[\.\)\:])\s+(.*)$")
+_STANDALONE_OPT_LABEL_RE = re.compile(r"^\s*(?:\(([A-Da-d1-4])\)|([A-Da-d1-4])[\.\)\:])\s*$")
+_Q_BADGE_ONLY_RE = re.compile(r"^\s*Q\s*\d+\s*$", re.IGNORECASE)
+_CENTER_META_RE = re.compile(r"^\s*Center\s+\d+\s*[·•\|\-]\s*Seat\s+\d+.*$", re.IGNORECASE)
+_TOPIC_LOWER_SET = {t.lower() for t in seeder.TOPICS}
+_CENTER_INLINE_PREFIX_RE = re.compile(
+    r"^\s*Q\s*\d+\s+(?:"
+    + "|".join(re.escape(t) for t in seeder.TOPICS)
+    + r")\s+Center\s+\d+\s*[·•\|\-]\s*Seat\s+\d+.*?ID\s*#\d+\s*",
+    re.IGNORECASE,
+)
+
+
+def _normalize_pasted_blocks(text: str) -> list[list[str]]:
+    """Strip CenterPWA card headers and merge standalone option labels ('A.') with their text."""
+    raw_lines = [ln.strip() for ln in text.splitlines()]
+    norm_lines: list[str] = []
+    i = 0
+    n = len(raw_lines)
+    in_card_hdr = False
+
+    while i < n:
+        ln = raw_lines[i]
+        if not ln:
+            if norm_lines and norm_lines[-1] != "":
+                norm_lines.append("")
+            i += 1
+            continue
+
+        ln = _CENTER_INLINE_PREFIX_RE.sub("", ln).strip()
+        if not ln:
+            i += 1
+            continue
+
+        if _Q_BADGE_ONLY_RE.match(ln):
+            in_card_hdr = True
+            i += 1
+            continue
+        if _CENTER_META_RE.match(ln):
+            in_card_hdr = False
+            i += 1
+            continue
+        if in_card_hdr and ln.lower() in _TOPIC_LOWER_SET:
+            i += 1
+            continue
+        in_card_hdr = False
+
+        # Merge standalone option label line ("A." / "(a)" / "1)") with next non-empty line
+        if _STANDALONE_OPT_LABEL_RE.match(ln):
+            j = i + 1
+            while j < n and not raw_lines[j]:
+                j += 1
+            if j < n:
+                norm_lines.append(f"{ln} {raw_lines[j]}")
+                i = j + 1
+                continue
+
+        norm_lines.append(ln)
+        i += 1
+
+    blocks: list[list[str]] = []
+    cur: list[str] = []
+    for ln in norm_lines:
+        if ln == "":
+            if cur:
+                blocks.append(cur)
+                cur = []
+        else:
+            cur.append(ln)
+    if cur:
+        blocks.append(cur)
+    return blocks
 
 
 def parse_leaked_text(text: str) -> list[dict[str, Any]]:
     """Parse pasted leaked exam text into [{'stem': str, 'options': [str, ...]}]."""
-    blocks = re.split(r"(?:\r?\n){2,}", text.strip())
+    blocks = _normalize_pasted_blocks(text)
     parsed: list[dict[str, Any]] = []
-    for block in blocks:
-        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+    for lines in blocks:
         if not lines:
             continue
 
-        # If a blank line separated stem from its options, attach options to prior stem-only item
-        if parsed and not parsed[-1]["options"] and _OPT_LINE_RE.match(lines[0]):
-            extra_opts: list[str] = []
+        # If blank line(s) separated stem from options (or individual options), attach to prior item
+        if parsed and len(parsed[-1]["options"]) < 4 and all(_OPT_LINE_RE.match(ln) for ln in lines):
             for ln in lines:
                 m = _OPT_LINE_RE.match(ln)
-                if m:
-                    extra_opts.append(m.group(3).strip())
-                elif len(extra_opts) < 4:
-                    extra_opts.append(ln)
-            parsed[-1]["options"] = extra_opts[:4]
+                if m and len(parsed[-1]["options"]) < 4:
+                    parsed[-1]["options"].append(m.group(3).strip())
             continue
 
         stem_parts: list[str] = []
