@@ -101,9 +101,9 @@ def main() -> int:
         old_env = {k: os.environ.get(k) for k in env_keys}
         os.environ["GHOST_DB"] = str(db_path)
         os.environ["ARTIFACTS_DIR"] = str(artifacts_dir)
-        os.environ["T0_DELAY_S"] = "18" if timelock_on else "3"
+        os.environ["T0_DELAY_S"] = "26" if timelock_on else "3"
         os.environ["TIMELOCK"] = "on" if timelock_on else "off"
-        os.environ["TIMELOCK_DEMO_DELAY_S"] = "12"
+        os.environ["TIMELOCK_DEMO_DELAY_S"] = "15"
         os.environ["ADMIN_PASSWORD"] = "verify-admin-pw"
         os.environ["ANALYST_PASSWORD"] = "verify-analyst-pw"
 
@@ -254,15 +254,22 @@ def main() -> int:
 
                     if timelock_on and tl_pre_ok is True:
                         try:
-                            early_b = tl.fetch_beacon(int(r0))
-                            assert not early_b.get("relay_has_beacon"), f"Early relay beacon unexpectedly ready for R0 {r0}"
                             forged_b = client.post(
                                 "/api/beacon",
                                 json={"round": int(r0), "signature": "00" * 48},
                                 headers=adm_hdr,
                             )
-                            assert forged_b.status_code == 422 and forged_b.json()["detail"]["error"] == "BAD_BEACON"
-                            assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+                            assert forged_b.status_code == 422 and forged_b.json()["detail"]["error"] == "BAD_BEACON", (
+                                f"forged_b={forged_b.status_code} {forged_b.text}"
+                            )
+                            st_pre = client.get("/api/status").json()
+                            assert st_pre["state"] == "QUORUM_ARMED", (
+                                f"expected QUORUM_ARMED before unlock_ts={unlock_ts} (now={time.time():.1f}), got {st_pre}"
+                            )
+                            early_b = tl.fetch_beacon(int(r0))
+                            assert not early_b.get("relay_has_beacon"), (
+                                f"Early relay beacon unexpectedly ready for R0 {r0} (now={time.time():.1f}, unlock={unlock_ts}): {early_b}"
+                            )
                         except Exception as exc:
                             tl_pre_ok = f"pre-R0/forged-beacon check failed: {exc}"
 
