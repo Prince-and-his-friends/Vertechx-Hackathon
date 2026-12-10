@@ -1,26 +1,582 @@
-"""Difficulty, 1,000-paper generator, IRT swaps, option watermark, paper JSON render.
+"""Paper generator, IRT fairness optimizer, option watermarking, and validator."""
 
-C0 STUB. Owner: Prince. Only Prince edits this file (shared/CONTRACT.md §3).
-Signatures follow shared/CONTRACT.md §7. Replace the bodies; keep the names.
-"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import itertools
+import json
+import math
+import random
+import struct
+from collections import Counter
+from typing import Any
+
+import numpy as np
+
+try:
+    from backend import seeder
+except ImportError:  # pragma: no cover
+    import seeder  # type: ignore[import-not-found]
+
+PERMS: list[tuple[int, ...]] = sorted(itertools.permutations(range(4)))
+THETAS: tuple[float, float, float] = (-1.0, 0.0, 1.0)
 
 
-def generate_bank(rng_seed: int) -> list[dict]:
-    raise NotImplementedError("owner: Prince")
+class ConstraintError(RuntimeError):
+    """Raised when a hard paper-generation constraint cannot be satisfied."""
+
+    def __init__(self, message: str, diagnostics: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.diagnostics = diagnostics or {}
+
+
+def generate_bank(rng_seed: int = 2026) -> list[dict]:
+    """Generate the 3,000-question synthetic bank (thin wrapper around seeder)."""
+    bank = seeder.generate_bank(rng_seed)
+    seeder.validate_bank_distinctness(bank, threshold=80.0)
+    return bank
 
 
 def generate_centers() -> list[dict]:
-    raise NotImplementedError("owner: Prince")
+    """Generate the 500 exam centers (thin wrapper around seeder)."""
+    return seeder.generate_centers()
 
 
-def generate_papers(bank: list[dict], epoch: int, watermark_key: bytes) -> tuple[dict, dict]:
-    """Returns (papers[(c, v)] -> [(q_id, perm_idx), ...90], fairness_report)."""
-    raise NotImplementedError("owner: Prince")
+def _wk_bytes(watermark_key: bytes | str) -> bytes:
+    if isinstance(watermark_key, str):
+        return bytes.fromhex(watermark_key)
+    return bytes(watermark_key)
 
 
-def render_paper_json(bank_by_id: dict, epoch: int, c: int, v: int, items: list) -> bytes:
-    raise NotImplementedError("owner: Prince")
+def watermark_perm(
+    watermark_key: bytes | str,
+    epoch: int,
+    c: int,
+    v: int,
+    q_id: int,
+    permutable: bool,
+) -> int:
+    """Compute option permutation index (1..23 if permutable, 0 otherwise)."""
+    if not permutable:
+        return 0
+    wk = _wk_bytes(watermark_key)
+    msg = struct.pack(">IHBH", epoch, c, v, q_id)
+    digest = hmac.new(wk, msg, hashlib.sha256).digest()
+    return 1 + (int.from_bytes(digest, "big") % 23)
 
 
-def answer_key(bank_by_id: dict, items: list) -> list[int]:
-    raise NotImplementedError("owner: Prince")
+def _irt_vec(difficulty: float) -> np.ndarray:
+    b = difficulty - 3.0
+    return np.array(
+        [1.0 / (1.0 + math.exp(-(theta - b))) for theta in THETAS],
+        dtype=np.float64,
+    )
+
+
+def _generate_version_papers(
+    pool: list[dict],
+    bank_by_id: dict[int, dict],
+    p_vecs: dict[int, np.ndarray],
+    epoch: int,
+    version: int,
+    rng: random.Random,
+) -> tuple[dict[int, list[int]], int]:
+    """Select and IRT-balance 500 papers for one version (1 or 2)."""
+    # Organize questions by (topic, bucket)
+    buckets: dict[tuple[str, str], list[int]] = {}
+    for topic in seeder.TOPICS:
+        for b_name in ("easy", "medium", "hard"):
+            buckets[(topic, b_name)] = []
+    for q in pool:
+        buckets[(q["topic"], q["bucket"])].append(q["id"])
+
+    quotas = (("hard", 2), ("medium", 4), ("easy", 3))
+    usage: Counter[int] = Counter()
+    paper_qids: dict[int, list[int]] = {}
+    paper_sets: dict[int, set[int]] = {}
+    setter_counts: dict[int, Counter[int]] = {}
+    seen_sets: set[frozenset[int]] = set()
+
+    topics_order = list(seeder.TOPICS)
+
+    for p_idx in range(500):
+        rng.shuffle(topics_order)
+        chosen: list[int] = []
+        chosen_set: set[int] = set()
+        s_cnt: Counter[int] = Counter()
+
+        for topic in topics_order:
+            for b_name, quota in quotas:
+                cands = [
+                    qid
+                    for qid in buckets[(topic, b_name)]
+                    if qid not in chosen_set and s_cnt[bank_by_id[qid]["setter"]] < 6
+                ]
+                # Least-used first, randomized tie-break
+                cands.sort(key=lambda qid: (usage[qid], rng.random()))
+                picked: list[int] = []
+                for qid in cands:
+                    s_id = bank_by_id[qid]["setter"]
+                    if s_cnt[s_id] >= 6:
+                        continue
+                    picked.append(qid)
+                    chosen.append(qid)
+                    chosen_set.add(qid)
+                    s_cnt[s_id] += 1
+                    usage[qid] += 1
+                    if len(picked) == quota:
+                        break
+                if len(picked) < quota:
+                    raise ConstraintError(
+                        f"Insufficient candidates in ({topic}, {b_name}) for v{version} paper {p_idx + 1}",
+                        {"version": version, "paper": p_idx + 1, "topic": topic, "bucket": b_name},
+                    )
+
+        fset = frozenset(chosen_set)
+        # Ensure uniqueness across 500 papers
+        if fset in seen_sets:
+            swapped = False
+            for i, old_qid in enumerate(chosen):
+                oq = bank_by_id[old_qid]
+                for alt_qid in buckets[(oq["topic"], oq["bucket"])]:
+                    if alt_qid in chosen_set:
+                        continue
+                    alt_setter = bank_by_id[alt_qid]["setter"]
+                    if alt_setter != oq["setter"] and s_cnt[alt_setter] >= 6:
+                        continue
+                    cand_set = (chosen_set - {old_qid}) | {alt_qid}
+                    if frozenset(cand_set) not in seen_sets:
+                        chosen[i] = alt_qid
+                        chosen_set = cand_set
+                        s_cnt[oq["setter"]] -= 1
+                        s_cnt[alt_setter] += 1
+                        usage[old_qid] -= 1
+                        usage[alt_qid] += 1
+                        fset = frozenset(cand_set)
+                        swapped = True
+                        break
+                if swapped:
+                    break
+            if not swapped:
+                raise ConstraintError(
+                    f"Duplicate question set could not be resolved for v{version} paper {p_idx + 1}",
+                    {"version": version, "paper": p_idx + 1},
+                )
+
+        seen_sets.add(fset)
+        paper_qids[p_idx] = chosen
+        paper_sets[p_idx] = chosen_set
+        setter_counts[p_idx] = s_cnt
+
+    # Build 500x3 score matrix
+    S = np.zeros((500, 3), dtype=np.float64)
+    for p_idx in range(500):
+        S[p_idx] = sum(p_vecs[qid] for qid in paper_qids[p_idx])
+
+    # Index positions per paper by (topic, bucket) for O(1) swap lookup
+    paper_tb_indices: list[dict[tuple[str, str], list[int]]] = []
+    for p_idx in range(500):
+        tb_map: dict[tuple[str, str], list[int]] = {}
+        for pos, qid in enumerate(paper_qids[p_idx]):
+            q = bank_by_id[qid]
+            tb_map.setdefault((q["topic"], q["bucket"]), []).append(pos)
+        paper_tb_indices.append(tb_map)
+
+    swaps_per_paper = [0] * 500
+    total_swaps = 0
+    target_spread = 0.48
+    max_iters = 15000
+
+    for _ in range(max_iters):
+        mins = S.min(axis=0)
+        maxs = S.max(axis=0)
+        spreads = maxs - mins
+        if np.all(spreads <= target_spread):
+            break
+
+        worst_t = int(np.argmax(spreads))
+        # Candidate high and low papers on worst theta
+        hi_order = np.argsort(-S[:, worst_t])[:5]
+        lo_order = np.argsort(S[:, worst_t])[:5]
+
+        best_move: tuple[Any, ...] | None = None
+        best_gain = 0.0
+
+        # Try pairwise swaps between top high papers and bottom low papers
+        for p_hi in hi_order:
+            p_hi = int(p_hi)
+            if swaps_per_paper[p_hi] >= 200:
+                continue
+            for p_lo in lo_order:
+                p_lo = int(p_lo)
+                if p_hi == p_lo or swaps_per_paper[p_lo] >= 200:
+                    continue
+
+                cur_pair_err = float(
+                    np.sum((S[p_hi] - S.mean(axis=0)) ** 2 + (S[p_lo] - S.mean(axis=0)) ** 2)
+                )
+                mean_vec = S.mean(axis=0)
+
+                for tb_key, pos_hi_list in paper_tb_indices[p_hi].items():
+                    pos_lo_list = paper_tb_indices[p_lo][tb_key]
+                    for pos_hi in pos_hi_list:
+                        qid_hi = paper_qids[p_hi][pos_hi]
+                        if qid_hi in paper_sets[p_lo]:
+                            continue
+                        s_hi_old = bank_by_id[qid_hi]["setter"]
+                        for pos_lo in pos_lo_list:
+                            qid_lo = paper_qids[p_lo][pos_lo]
+                            if qid_lo in paper_sets[p_hi]:
+                                continue
+                            s_lo_old = bank_by_id[qid_lo]["setter"]
+
+                            # Check setter cap <= 6 on both papers after swap
+                            if s_hi_old != s_lo_old:
+                                if setter_counts[p_hi][s_lo_old] >= 6:
+                                    continue
+                                if setter_counts[p_lo][s_hi_old] >= 6:
+                                    continue
+
+                            delta = p_vecs[qid_lo] - p_vecs[qid_hi]
+                            # Must reduce excess on worst_t
+                            if delta[worst_t] >= -1e-6:
+                                continue
+
+                            new_hi = S[p_hi] + delta
+                            new_lo = S[p_lo] - delta
+                            new_pair_err = float(
+                                np.sum((new_hi - mean_vec) ** 2 + (new_lo - mean_vec) ** 2)
+                            )
+                            gain = cur_pair_err - new_pair_err
+                            if gain > best_gain:
+                                # Verify uniqueness
+                                cand_hi = (paper_sets[p_hi] - {qid_hi}) | {qid_lo}
+                                cand_lo = (paper_sets[p_lo] - {qid_lo}) | {qid_hi}
+                                if frozenset(cand_hi) in seen_sets or frozenset(cand_lo) in seen_sets:
+                                    continue
+                                best_gain = gain
+                                best_move = ("pair", p_hi, p_lo, pos_hi, pos_lo, qid_hi, qid_lo, delta)
+                if best_move is not None:
+                    break
+            if best_move is not None:
+                break
+
+        if best_move is not None:
+            _, p_hi, p_lo, pos_hi, pos_lo, qid_hi, qid_lo, delta = best_move
+            seen_sets.remove(frozenset(paper_sets[p_hi]))
+            seen_sets.remove(frozenset(paper_sets[p_lo]))
+
+            paper_qids[p_hi][pos_hi] = qid_lo
+            paper_qids[p_lo][pos_lo] = qid_hi
+            paper_sets[p_hi].remove(qid_hi)
+            paper_sets[p_hi].add(qid_lo)
+            paper_sets[p_lo].remove(qid_lo)
+            paper_sets[p_lo].add(qid_hi)
+
+            s_hi_old = bank_by_id[qid_hi]["setter"]
+            s_lo_old = bank_by_id[qid_lo]["setter"]
+            setter_counts[p_hi][s_hi_old] -= 1
+            setter_counts[p_hi][s_lo_old] += 1
+            setter_counts[p_lo][s_lo_old] -= 1
+            setter_counts[p_lo][s_hi_old] += 1
+
+            seen_sets.add(frozenset(paper_sets[p_hi]))
+            seen_sets.add(frozenset(paper_sets[p_lo]))
+
+            S[p_hi] += delta
+            S[p_lo] -= delta
+            swaps_per_paper[p_hi] += 1
+            swaps_per_paper[p_lo] += 1
+            total_swaps += 2
+            continue
+
+        # Fallback: single-paper bank swap for worst extreme paper
+        mean_vec = S.mean(axis=0)
+        made_single = False
+        for p_target in (int(hi_order[0]), int(lo_order[0])):
+            if swaps_per_paper[p_target] >= 200:
+                continue
+            cur_err = float(np.sum((S[p_target] - mean_vec) ** 2))
+            best_s_move = None
+            best_s_gain = 0.0
+            for tb_key, pos_list in paper_tb_indices[p_target].items():
+                for pos in pos_list:
+                    qid_out = paper_qids[p_target][pos]
+                    s_out = bank_by_id[qid_out]["setter"]
+                    for qid_in in buckets[tb_key]:
+                        if qid_in in paper_sets[p_target]:
+                            continue
+                        s_in = bank_by_id[qid_in]["setter"]
+                        if s_in != s_out and setter_counts[p_target][s_in] >= 6:
+                            continue
+                        delta = p_vecs[qid_in] - p_vecs[qid_out]
+                        new_err = float(np.sum((S[p_target] + delta - mean_vec) ** 2))
+                        gain = cur_err - new_err
+                        if gain > best_s_gain:
+                            cand_set = (paper_sets[p_target] - {qid_out}) | {qid_in}
+                            if frozenset(cand_set) in seen_sets:
+                                continue
+                            best_s_gain = gain
+                            best_s_move = (pos, qid_out, qid_in, delta)
+            if best_s_move is not None:
+                pos, qid_out, qid_in, delta = best_s_move
+                seen_sets.remove(frozenset(paper_sets[p_target]))
+                paper_qids[p_target][pos] = qid_in
+                paper_sets[p_target].remove(qid_out)
+                paper_sets[p_target].add(qid_in)
+                setter_counts[p_target][bank_by_id[qid_out]["setter"]] -= 1
+                setter_counts[p_target][bank_by_id[qid_in]["setter"]] += 1
+                seen_sets.add(frozenset(paper_sets[p_target]))
+                S[p_target] += delta
+                swaps_per_paper[p_target] += 1
+                total_swaps += 1
+                made_single = True
+                break
+
+        if not made_single:
+            break
+
+    final_spreads = S.max(axis=0) - S.min(axis=0)
+    if np.any(final_spreads > 0.5):
+        raise ConstraintError(
+            f"IRT spread <= 0.5 not achieved for v{version}: spreads={final_spreads.tolist()}",
+            {
+                "version": version,
+                "spreads": {str(int(t)): float(sp) for t, sp in zip(THETAS, final_spreads)},
+                "total_swaps": total_swaps,
+                "max_swaps_paper": max(swaps_per_paper),
+            },
+        )
+
+    return paper_qids, total_swaps
+
+
+def validate_all(
+    bank: list[dict],
+    papers: dict[tuple[int, int], list[tuple[int, int]]],
+    epoch: int,
+    watermark_key: bytes | str,
+) -> dict[str, Any]:
+    """Independently verify every hard constraint across all 1,000 papers and build report metrics."""
+    bank_by_id = {q["id"]: q for q in bank}
+    p_vecs = {q["id"]: _irt_vec(q["difficulty"]) for q in bank}
+
+    if len(papers) != 1000:
+        raise ConstraintError(f"Expected 1000 papers, got {len(papers)}", {"count": len(papers)})
+
+    max_setter_seen = 0
+    groups_disjoint = True
+    unique_sets = True
+    version_scores: dict[str, list[np.ndarray]] = {"1": [], "2": []}
+    setter_max_by_ver: dict[str, Counter[int]] = {"1": Counter(), "2": Counter()}
+
+    for v in (1, 2):
+        expected_group = "A" if v == 1 else "B"
+        seen_sets: set[frozenset[int]] = set()
+        for c in range(1, 501):
+            items = papers.get((c, v))
+            if items is None or len(items) != 90:
+                raise ConstraintError(
+                    f"Paper ({c}, {v}) missing or wrong length",
+                    {"center": c, "version": v, "len": 0 if items is None else len(items)},
+                )
+
+            qids = [qid for qid, _ in items]
+            qset = frozenset(qids)
+            if len(qset) != 90:
+                raise ConstraintError(f"Duplicate question inside paper ({c}, {v})", {"center": c, "version": v})
+            if qset in seen_sets:
+                unique_sets = False
+                raise ConstraintError(f"Duplicate question set on v{v} center {c}", {"center": c, "version": v})
+            seen_sets.add(qset)
+
+            tb_counts: Counter[tuple[str, str]] = Counter()
+            s_counts: Counter[int] = Counter()
+            score_vec = np.zeros(3, dtype=np.float64)
+
+            for qid, perm_idx in items:
+                q = bank_by_id[qid]
+                if q["group"] != expected_group:
+                    groups_disjoint = False
+                    raise ConstraintError(
+                        f"Group mismatch on ({c}, {v}): q_id={qid} is group {q['group']}",
+                        {"center": c, "version": v, "q_id": qid},
+                    )
+                expected_perm = watermark_perm(watermark_key, epoch, c, v, qid, q["permutable"])
+                if perm_idx != expected_perm:
+                    raise ConstraintError(
+                        f"Watermark mismatch on ({c}, {v}) q_id={qid}",
+                        {"center": c, "version": v, "q_id": qid},
+                    )
+                if q["permutable"] and perm_idx == 0:
+                    raise ConstraintError(
+                        f"Canonical perm 0 assigned to permutable q_id={qid}",
+                        {"center": c, "version": v, "q_id": qid},
+                    )
+                tb_counts[(q["topic"], q["bucket"])] += 1
+                s_counts[q["setter"]] += 1
+                score_vec += p_vecs[qid]
+
+            for topic in seeder.TOPICS:
+                if (
+                    tb_counts[(topic, "easy")] != 3
+                    or tb_counts[(topic, "medium")] != 4
+                    or tb_counts[(topic, "hard")] != 2
+                ):
+                    raise ConstraintError(
+                        f"Topic/difficulty quota failed on ({c}, {v}) {topic}",
+                        {"center": c, "version": v, "topic": topic},
+                    )
+
+            paper_max_s = max(s_counts.values())
+            if paper_max_s > 6:
+                raise ConstraintError(
+                    f"Setter cap > 6 on ({c}, {v}): {paper_max_s}",
+                    {"center": c, "version": v, "max_setter": paper_max_s},
+                )
+            if paper_max_s > max_setter_seen:
+                max_setter_seen = paper_max_s
+
+            for setter_id, cnt in s_counts.items():
+                if cnt > setter_max_by_ver[str(v)][setter_id]:
+                    setter_max_by_ver[str(v)][setter_id] = cnt
+
+            version_scores[str(v)].append(score_vec)
+
+    theta_summary: dict[str, dict[str, dict[str, float]]] = {}
+    for v_str in ("1", "2"):
+        mat = np.vstack(version_scores[v_str])
+        t_dict: dict[str, dict[str, float]] = {}
+        for col, t_val in enumerate(THETAS):
+            t_min = float(mat[:, col].min())
+            t_max = float(mat[:, col].max())
+            spread = t_max - t_min
+            if spread > 0.5:
+                raise ConstraintError(
+                    f"IRT spread > 0.5 on v{v_str} theta={t_val}: {spread:.4f}",
+                    {"version": v_str, "theta": t_val, "spread": spread},
+                )
+            t_dict[str(int(t_val))] = {
+                "min": round(t_min, 4),
+                "max": round(t_max, 4),
+                "spread": round(spread, 4),
+            }
+        theta_summary[v_str] = t_dict
+
+    setter_exposure = {
+        "1": [{"setter": s, "max_in_any_paper": setter_max_by_ver["1"].get(s, 0)} for s in range(1, 21)],
+        "2": [{"setter": s, "max_in_any_paper": setter_max_by_ver["2"].get(s, 0)} for s in range(21, 41)],
+    }
+
+    return {
+        "theta_summary": theta_summary,
+        "max_per_setter_seen": max_setter_seen,
+        "unique_sets": unique_sets,
+        "groups_disjoint": groups_disjoint,
+        "setter_exposure": setter_exposure,
+    }
+
+
+def generate_papers(
+    bank: list[dict],
+    epoch: int,
+    watermark_key: bytes | str,
+) -> tuple[dict[tuple[int, int], list[tuple[int, int]]], dict[str, Any]]:
+    """Generate all 1,000 watermarked papers (500 centers x 2 versions) and fairness report."""
+    bank_by_id = {q["id"]: q for q in bank}
+    p_vecs = {q["id"]: _irt_vec(q["difficulty"]) for q in bank}
+    wk = _wk_bytes(watermark_key)
+
+    papers: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    swaps_by_ver: dict[str, int] = {}
+
+    for v in (1, 2):
+        group = "A" if v == 1 else "B"
+        pool = [q for q in bank if q["group"] == group]
+        rng_seed = int.from_bytes(
+            hashlib.sha256(f"ghost-paper-gen-{epoch}-{v}".encode()).digest()[:8],
+            "big",
+        )
+        rng = random.Random(rng_seed)
+        raw_qids, swaps_used = _generate_version_papers(pool, bank_by_id, p_vecs, epoch, v, rng)
+        swaps_by_ver[str(v)] = swaps_used
+
+        for p_idx in range(500):
+            c = p_idx + 1
+            qids = list(raw_qids[p_idx])
+            order_seed = int.from_bytes(
+                hashlib.sha256(struct.pack(">IHB", epoch, c, v)).digest()[:8],
+                "big",
+            )
+            random.Random(order_seed).shuffle(qids)
+            papers[(c, v)] = [
+                (qid, watermark_perm(wk, epoch, c, v, qid, bank_by_id[qid]["permutable"]))
+                for qid in qids
+            ]
+
+    val = validate_all(bank, papers, epoch, wk)
+
+    fairness_report = {
+        "epoch": epoch,
+        "versions": {
+            "1": {
+                "theta": val["theta_summary"]["1"],
+                "swaps_used": swaps_by_ver["1"],
+            },
+            "2": {
+                "theta": val["theta_summary"]["2"],
+                "swaps_used": swaps_by_ver["2"],
+            },
+        },
+        "constraints": {
+            "papers": 1000,
+            "questions_per_paper": 90,
+            "per_topic": 9,
+            "max_per_setter_seen": val["max_per_setter_seen"],
+            "unique_sets": val["unique_sets"],
+            "groups_disjoint": val["groups_disjoint"],
+        },
+        "setter_exposure": val["setter_exposure"],
+        "sensitivity": None,
+    }
+    return papers, fairness_report
+
+
+def render_paper_json(
+    bank_by_id: dict[int, dict],
+    epoch: int,
+    c: int,
+    v: int,
+    items: list[tuple[int, int]],
+) -> bytes:
+    """Render the plaintext paper JSON bytes (no answer keys) per CONTRACT §8."""
+    questions = []
+    for pos, (qid, perm_idx) in enumerate(items, start=1):
+        q = bank_by_id[qid]
+        perm = PERMS[perm_idx]
+        displayed_opts = [q["options"][i] for i in perm]
+        questions.append(
+            {
+                "pos": pos,
+                "q_id": qid,
+                "topic": q["topic"],
+                "text": q["text"],
+                "options": displayed_opts,
+            }
+        )
+    obj = {
+        "epoch": epoch,
+        "center": c,
+        "version": v,
+        "questions": questions,
+    }
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def answer_key(bank_by_id: dict[int, dict], items: list[tuple[int, int]]) -> list[int]:
+    """Remap canonical correct_idx through each question's watermark permutation."""
+    return [
+        PERMS[perm_idx].index(bank_by_id[qid]["correct_idx"])
+        for qid, perm_idx in items
+    ]
