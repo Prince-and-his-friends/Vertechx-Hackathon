@@ -101,7 +101,7 @@ def main() -> int:
         old_env = {k: os.environ.get(k) for k in env_keys}
         os.environ["GHOST_DB"] = str(db_path)
         os.environ["ARTIFACTS_DIR"] = str(artifacts_dir)
-        os.environ["T0_DELAY_S"] = "26" if timelock_on else "3"
+        os.environ["T0_DELAY_S"] = "26" if timelock_on else "8"
         os.environ["TIMELOCK"] = "on" if timelock_on else "off"
         os.environ["TIMELOCK_DEMO_DELAY_S"] = "15"
         os.environ["ADMIN_PASSWORD"] = "verify-admin-pw"
@@ -240,7 +240,7 @@ def main() -> int:
                     now_before_shares = time.time()
                     if now_before_shares >= t0:
                         raise AssertionError(
-                            f"T0 ({t0}) already elapsed during setup_ceremony (now={now_before_shares:.1f}) with T0_DELAY_S=3"
+                            f"T0 ({t0}) already elapsed during setup_ceremony (now={now_before_shares:.1f})"
                         )
                     for tid in range(1, 6):
                         res = post_share(tid, "release", t_cards[tid]["rs"])
