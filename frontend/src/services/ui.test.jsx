@@ -54,11 +54,13 @@ test('HUD components render cleanly with expected labels and states', () => {
           '2': { theta: { '-1': { min: 28.0, max: 28.42, spread: 0.42 }, '0': { min: 45.05, max: 45.47, spread: 0.42 }, '1': { min: 66.1, max: 66.54, spread: 0.44 } } },
         },
         setter_exposure: { '1': [{ setter: 1, max_in_any_paper: 5 }], '2': [{ setter: 21, max_in_any_paper: 6 }] },
+        sensitivity: { worst: { '-1': 0.43, '0': 0.45, '1': 0.47 }, runs: 20 },
       }}
     />,
   );
   expect(fHtml).toContain('IRT Difficulty Balance');
   expect(fHtml).toContain('Max Spread: 0.44');
+  expect(fHtml).toContain('Sensitivity: 0.47 (20 runs)');
   expect(fHtml).toContain('Setter Exposure (v1)');
 
   const hHtml = renderToStaticMarkup(<HashText value="0123456789abcdef0123456789abcdef" />);

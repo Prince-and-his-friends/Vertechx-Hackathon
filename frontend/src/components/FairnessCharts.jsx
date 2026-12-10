@@ -27,6 +27,7 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
   const irtChartData = useMemo(() => {
     const v1 = fairness?.versions?.['1']?.theta;
     const v2 = fairness?.versions?.['2']?.theta;
+    const sens = fairness?.sensitivity?.worst;
     if (!v1) return [];
     return ['-1', '0', '1'].map((theta) => ({
       theta: `θ = ${theta}`,
@@ -36,6 +37,7 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
       v2Min: v2?.[theta]?.min ?? 0,
       v2Max: v2?.[theta]?.max ?? 0,
       v2Spread: v2?.[theta]?.spread ?? 0,
+      sensWorst: sens?.[theta] ?? null,
     }));
   }, [fairness]);
 
@@ -108,6 +110,7 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
                     <th>v1 Spread</th>
                     <th>v2 Range</th>
                     <th>v2 Spread</th>
+                    {fairness?.sensitivity?.worst && <th>Sensitivity</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -134,6 +137,11 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
                       >
                         {row.v2Spread.toFixed(2)}
                       </td>
+                      {fairness?.sensitivity?.worst && (
+                        <td className="font-mono" style={{ color: '#c4b5fd', fontWeight: 600 }}>
+                          {row.sensWorst !== null ? Number(row.sensWorst).toFixed(2) : '—'}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
