@@ -4,12 +4,14 @@ import './styles/components.css';
 import { GlassCard } from './components/GlassCard.jsx';
 import { Skeleton } from './components/Skeleton.jsx';
 import { AmbientLayer } from './components/space/AmbientLayer.jsx';
+import { RequireAuth } from './components/RequireAuth.jsx';
 
 const HQDashboard = lazy(() => import('./pages/HQDashboard.jsx'));
 const TrusteePortal = lazy(() => import('./pages/TrusteePortal.jsx'));
 const ForensicsLab = lazy(() => import('./pages/ForensicsLab.jsx'));
 const AuditMerkleView = lazy(() => import('./pages/AuditMerkleView.jsx'));
 const CenterPWA = lazy(() => import('./pages/CenterPWA.jsx'));
+const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
 
 function RouteFallback() {
   return (
@@ -27,13 +29,16 @@ export default function App() {
       <AmbientLayer />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/hq" replace />} />
-          <Route path="/hq" element={<HQDashboard />} />
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/login" element={<LoginPage />} />
+          {/* Mission-control views: nothing mounts or fetches until a valid session exists */}
+          <Route path="/hq" element={<RequireAuth roles={['admin']}><HQDashboard /></RequireAuth>} />
+          <Route path="/forensics" element={<RequireAuth roles={['analyst', 'admin']}><ForensicsLab /></RequireAuth>} />
+          <Route path="/audit" element={<RequireAuth roles={['analyst', 'admin']}><AuditMerkleView /></RequireAuth>} />
+          {/* Trustees and exam centers authenticate with their own Ed25519 / center cards */}
           <Route path="/trustee" element={<TrusteePortal />} />
-          <Route path="/forensics" element={<ForensicsLab />} />
-          <Route path="/audit" element={<AuditMerkleView />} />
           <Route path="/center/:id" element={<CenterPWA />} />
-          <Route path="*" element={<Navigate to="/hq" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Suspense>
     </>

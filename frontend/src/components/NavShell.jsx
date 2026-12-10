@@ -1,14 +1,15 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Activity,
   GitBranch,
+  LogOut,
   Monitor,
   ShieldCheck,
   Sparkles,
   UserCheck,
   SearchCode,
 } from 'lucide-react';
-import { isMockMode, setMockModePreference } from '../services/api.js';
+import { clearAuthSession, getAuthSession, isMockMode, setMockModePreference } from '../services/api.js';
 import { useState } from 'react';
 
 const NAV_ITEMS = [
@@ -24,9 +25,18 @@ const NAV_ITEMS = [
  */
 export function NavShell({ children, rightMeta }) {
   const [mockActive, setMockActive] = useState(() => isMockMode());
+  const navigate = useNavigate();
+  const session = getAuthSession();
+  const signedIn = Boolean(session.token);
+
+  const handleSignOut = () => {
+    clearAuthSession();
+    navigate('/login', { replace: true });
+  };
 
   const handleToggleMock = () => {
     const next = !mockActive;
+    clearAuthSession(); // never carry a mock token into the live API (or vice versa)
     setMockModePreference(next);
     setMockActive(next);
     window.location.reload();
@@ -45,7 +55,7 @@ export function NavShell({ children, rightMeta }) {
 
       <header className="astra-topbar">
         <div className="astra-topbar-inner">
-          <NavLink to="/hq" className="astra-brand">
+          <NavLink to={signedIn ? '/hq' : '/login'} className="astra-brand">
             <span className="astra-brand-mark">
               <ShieldCheck size={18} />
             </span>
@@ -76,6 +86,11 @@ export function NavShell({ children, rightMeta }) {
 
           <div className="astra-topbar-meta">
             {rightMeta}
+            {signedIn && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={handleSignOut} title="Sign out and lock all consoles">
+                <LogOut size={14} /> Sign out
+              </button>
+            )}
             <button
               type="button"
               className={`btn btn-sm ${mockActive ? 'btn-amber' : 'btn-ghost'}`}

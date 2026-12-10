@@ -97,7 +97,11 @@ def authenticate_user(username: str, password: str) -> dict:
     finally:
         conn.close()
 
-    if row is None or not verify_password(password, row["scrypt_hash"]):
+    if row is None:
+        # Burn the same scrypt cost for unknown usernames so timing does not reveal valid accounts.
+        verify_password(password, _dummy_hash())
+        raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid username or password")
+    if not verify_password(password, row["scrypt_hash"]):
         raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid username or password")
 
     token, expires = create_bearer_token(row["username"], row["role"])
@@ -290,3 +294,71 @@ async def require_trustee(
         x_ghost_sig,
         expected_entity_id=None,
     )
+
+
+# ---------------------------------------------------------------------------
+# Brute-force protection for /api/auth/login (in-memory, single worker).
+# Key = client IP + username. After LOGIN_MAX_FAILS consecutive failures the key
+# is locked for 30 s, doubling per further failure up to 5 min. A success resets it.
+# Short locks keep a hostile client from locking the real admin out for long.
+# ---------------------------------------------------------------------------
+import threading as _threading
+import time as _time
+
+LOGIN_MAX_FAILS = 5
+_LOCK_BASE_S = 30
+_LOCK_MAX_S = 300
+_WINDOW_S = 900
+_throttle: dict[str, dict] = {}
+_throttle_mx = _threading.Lock()
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_hash() -> str:
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+    return _DUMMY_HASH
+
+
+def login_throttle_key(client_ip: str, username: str) -> str:
+    return f"{client_ip}|{(username or '').strip().lower()[:64]}"
+
+
+def login_throttle_check(key: str) -> None:
+    """Raise 429 RATE_LIMITED while the key is locked."""
+    now = _time.time()
+    with _throttle_mx:
+        st = _throttle.get(key)
+        if st and st.get("until", 0) > now:
+            wait = int(st["until"] - now) + 1
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "error": "RATE_LIMITED",
+                    "message": f"Too many failed sign-in attempts. Try again in {wait} s.",
+                    "retry_after": wait,
+                },
+                headers={"Retry-After": str(wait)},
+            )
+
+
+def login_throttle_fail(key: str) -> None:
+    now = _time.time()
+    with _throttle_mx:
+        st = _throttle.get(key)
+        if not st or now - st.get("first", now) > _WINDOW_S:
+            st = {"fails": 0, "first": now, "until": 0}
+        st["fails"] += 1
+        over = st["fails"] - LOGIN_MAX_FAILS
+        if over >= 0:
+            st["until"] = now + min(_LOCK_MAX_S, _LOCK_BASE_S * (2 ** over))
+        _throttle[key] = st
+        if len(_throttle) > 5000:  # bound memory under a spray attack
+            for k in sorted(_throttle, key=lambda k: _throttle[k].get("first", 0))[:1000]:
+                _throttle.pop(k, None)
+
+
+def login_throttle_success(key: str) -> None:
+    with _throttle_mx:
+        _throttle.pop(key, None)

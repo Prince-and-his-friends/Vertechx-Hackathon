@@ -91,3 +91,26 @@ Styling-only rebuild on top of `backup` (d8a74c0). No API call, poll interval, s
 - Known limit: this container only has software GL (≈11 fps), so the 60 fps target must be confirmed on the demo laptop; the auto-fallback covers a slow GPU.
 
 **Ownership note:** `package.json`, `package-lock.json` (three + 3 @fontsource-variable fonts), `vite.config.js` (`globIgnores` for the 3D chunk, theme colour) and `index.html` (theme-color meta) are Bhavaneeth's files: needs his OK before merge.
+
+---
+
+## Login gate, security hardening & interaction effects (sanmay-ui, part 2)
+
+**What changed for the demo**
+- New `/login` (default route). Nebula photo (contrast +42 %, brightness kept at the original mean; WebP 1600/960 px) with an endless fly-in loop: two layers cross-fade while zooming 1 → 1.5 over 46 s. A 2D star-warp canvas on top (280 stars desktop / 150 phone, DPR ≤ 1.5, paused on hidden tab, static under reduced motion). Title hover = scramble-decode.
+- `/hq` (admin) and `/forensics`, `/audit` (analyst or admin) now sit behind the login. Unknown routes go to `/login`. `/trustee` and `/center/:id` stay open **by design**: they authenticate every action with the trustee's Ed25519 card or the center card, not a password.
+- Global effects (one rAF pointer loop, transform/opacity only, off on touch and reduced motion): magnetic buttons, cursor spotlight + proximity dot grid, proximity glow on KPI tiles / pipeline / feature orbs, click ripple. Every button icon animates to match its action (reset spins, lock snaps, approve pops, scan sweeps, danger shakes and the danger button throbs red).
+
+**Security**
+| Layer | Measure |
+|---|---|
+| Route guard | `RequireAuth` checks token + expiry + role; safe `?next=` whitelist (no open redirect); auto sign-out on expiry and after 15 min idle; Sign out button; mock toggle clears the session |
+| Brute force | Server: 5 failures per (IP, username) → 429 + `Retry-After`, 30 s doubling to 5 min. Client: mirrors the lock. Unknown usernames run a dummy hash so timing does not reveal valid usernames |
+| Headers | CSP (`script-src 'self'`, `frame-ancestors 'none'`, `connect-src 'self'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP, HSTS behind HTTPS, `Cache-Control: no-store` on `/api` |
+| OSINT / recon | `/api/docs` and `/api/openapi.json` off unless `GHOST_DOCS=1`; `X-Robots-Tag` + robots meta + `robots.txt` (noindex); run uvicorn with `--no-server-header` |
+
+**Verification (local backend)**
+- pytest 38/38 · vitest 25/25 · build OK · check_vectors 14/14.
+- Playwright, 27/27: `/login` at 375/768/1440/1920 with no overflow and no data API calls before sign-in; `/hq`, `/forensics`, `/audit` redirect when signed out; hostile `?next=//evil.example` ignored; admin → `/hq`; analyst → `/forensics`, blocked from `/hq`; sign out locks again; `/trustee`, `/center/401` still open on 390 px; 5 wrong passwords lock the form and the server returns 429 even for the right password; 0 CSP violations.
+
+**Ownership note:** `backend/auth.py` and `backend/routers/auth_routes.py` (throttle, timing) are Zaahid's; `backend/main.py` (headers, docs off) and `frontend/index.html` (robots/referrer meta) are Bhavaneeth's: needs their OK before merge.

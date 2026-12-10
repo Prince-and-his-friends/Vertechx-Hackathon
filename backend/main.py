@@ -2,10 +2,11 @@
 
 Owner: Bhavaneeth. Run:  uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1
 """
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend import database
@@ -27,7 +28,42 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="GHOST PAPER", lifespan=lifespan)
+# API docs expose the full endpoint map (free recon for an attacker): off unless GHOST_DOCS=1.
+_DOCS = os.environ.get("GHOST_DOCS") == "1"
+app = FastAPI(
+    title="GHOST PAPER",
+    lifespan=lifespan,
+    docs_url="/api/docs" if _DOCS else None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json" if _DOCS else None,
+)
+
+# Strict same-origin policy: no third-party scripts, styles, fonts or API calls; no framing.
+_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; "
+    "worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+    "form-action 'self'; object-src 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h["Content-Security-Policy"] = _CSP
+    h["X-Content-Type-Options"] = "nosniff"
+    h["X-Frame-Options"] = "DENY"
+    h["Referrer-Policy"] = "no-referrer"
+    h["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+    h["Cross-Origin-Opener-Policy"] = "same-origin"
+    h["Cross-Origin-Resource-Policy"] = "same-origin"
+    h["X-Robots-Tag"] = "noindex, nofollow, noarchive"  # keep the tunnel out of search engines / OSINT crawls
+    if request.url.path.startswith("/api/"):
+        h["Cache-Control"] = "no-store"  # tokens, codes and status never land in browser/CDN caches
+    if request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https":
+        h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 
 @app.get("/api/health")

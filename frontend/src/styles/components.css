@@ -458,7 +458,10 @@
   --btn-accent: 148 197 255;
   --mx: 50%;
   --my: 50%;
+  --tx: 0px;
+  --ty: 0px;
   position: relative;
+  transform: translate3d(var(--tx), var(--ty), 0);
   isolation: isolate;
   overflow: hidden;
   display: inline-flex;
@@ -478,7 +481,7 @@
   user-select: none;
   text-decoration: none;
   transition:
-    transform var(--dur-fast) var(--ease-out),
+    transform 220ms var(--ease-out),
     background-color var(--dur-fast) ease,
     border-color var(--dur-fast) ease,
     box-shadow var(--dur-med) var(--ease-out),
@@ -516,7 +519,7 @@
 
 .btn:hover:not(:disabled),
 .btn:focus-visible {
-  transform: translateY(-2px);
+  transform: translate3d(var(--tx), calc(var(--ty) - 2px), 0);
   border-color: rgb(var(--btn-accent));
   background-color: rgb(var(--btn-accent) / 0.16);
   color: #fff;
@@ -540,7 +543,7 @@
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.985);
+  transform: translate3d(var(--tx), calc(var(--ty) + 1px), 0) scale(0.97);
   box-shadow:
     0 0 0 1px rgb(var(--btn-accent) / 0.7),
     0 0 12px rgb(var(--btn-accent) / 0.35);
@@ -1281,4 +1284,242 @@
   font-size: 12.5px;
   letter-spacing: 0.04em;
   color: var(--solar-2);
+}
+
+
+/* ======================================================================
+   Magnetic content parallax, click ripple
+   ====================================================================== */
+.btn > svg {
+  transform: translate3d(calc(var(--tx) * 0.35), calc(var(--ty) * 0.35), 0);
+  transition: transform 220ms var(--ease-out);
+  flex-shrink: 0;
+}
+
+.btn-ripple {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(var(--btn-accent) / 0.45), rgb(var(--btn-accent) / 0) 60%);
+  transform: scale(0);
+  opacity: 1;
+  animation: btn-ripple 620ms var(--ease-out) forwards;
+}
+
+@keyframes btn-ripple {
+  to { transform: scale(1); opacity: 0; }
+}
+
+/* ======================================================================
+   Action-matched icon motion (keyed on lucide's own icon classes, so every
+   button animates in a way that mirrors what it does — no JSX changes).
+   ====================================================================== */
+.btn:hover:not(:disabled) .lucide-refresh-cw,
+.btn:focus-visible .lucide-refresh-cw { animation: icon-spin 900ms var(--ease-out); }           /* reset / refresh: full turn */
+.btn:hover:not(:disabled) .lucide-rotate-ccw,
+.btn:focus-visible .lucide-rotate-ccw { animation: icon-spin-back 800ms var(--ease-out); }      /* soft reset: rewind */
+.btn:hover:not(:disabled) .lucide-lock { animation: icon-lock 600ms var(--ease-out); }         /* close exam: lock snaps */
+.btn:hover:not(:disabled) .lucide-lock-open { animation: icon-unlock 700ms var(--ease-out); }
+.btn:hover:not(:disabled) .lucide-circle-check,
+.btn:hover:not(:disabled) .lucide-check { animation: icon-pop 520ms var(--ease-out); }          /* approve / done: confirm pop */
+.btn:hover:not(:disabled) .lucide-link-2 { animation: icon-swing 700ms var(--ease-out); }      /* save link: chain swing */
+.btn:hover:not(:disabled) .lucide-camera { animation: icon-flash 600ms var(--ease-out); }      /* snapshot: shutter flash */
+.btn:hover:not(:disabled) .lucide-external-link,
+.btn:hover:not(:disabled) .lucide-arrow-right { animation: nudge-out 900ms var(--ease-out) infinite; }
+.btn:hover:not(:disabled) .lucide-copy { animation: icon-copy 600ms var(--ease-out); }         /* copy: duplicate slide */
+.btn:hover:not(:disabled) .lucide-log-out { animation: nudge-x 900ms var(--ease-out) infinite; }
+.btn:hover:not(:disabled) .lucide-key-round { animation: icon-key 700ms var(--ease-out); }     /* key turns */
+.btn:hover:not(:disabled) .lucide-sparkles,
+.btn:hover:not(:disabled) .lucide-wand-sparkles { animation: icon-twinkle 800ms var(--ease-out); }
+.btn:hover:not(:disabled) .lucide-upload { animation: icon-up 800ms var(--ease-out) infinite; } /* load card: lift */
+.btn:hover:not(:disabled) .lucide-cloud-download,
+.btn:hover:not(:disabled) .lucide-download { animation: icon-down 800ms var(--ease-out) infinite; } /* sync: drop in */
+.btn:hover:not(:disabled) .lucide-triangle-alert { animation: icon-shake 480ms var(--ease-out); } /* dangerous action: warn */
+.btn:hover:not(:disabled) .lucide-trash-2 { animation: icon-shake 480ms var(--ease-out); }
+.btn:hover:not(:disabled) .lucide-shield-check,
+.btn:hover:not(:disabled) .lucide-shield-alert,
+.btn:hover:not(:disabled) .lucide-shield-x { animation: icon-pulse 900ms ease-in-out infinite; } /* trustee approvals: shield pulse */
+.btn:hover:not(:disabled) .lucide-scan-line,
+.btn:hover:not(:disabled) .lucide-qr-code { animation: icon-scan 900ms ease-in-out infinite; }  /* scan QR */
+.btn:hover:not(:disabled) .lucide-file-search,
+.btn:hover:not(:disabled) .lucide-search-code { animation: icon-search 900ms ease-in-out infinite; } /* analyze: magnifier sweep */
+.btn:hover:not(:disabled) .lucide-archive { animation: icon-up 700ms var(--ease-out); }        /* open archive: lid lifts */
+.btn:hover:not(:disabled) .lucide-radio,
+.btn:hover:not(:disabled) .lucide-wifi { animation: icon-pulse 900ms ease-in-out infinite; }
+.btn:hover:not(:disabled) .lucide-circle-x,
+.btn:hover:not(:disabled) .lucide-x { animation: icon-spin-q 400ms var(--ease-out); }
+.btn:hover:not(:disabled) .lucide-timer,
+.btn:hover:not(:disabled) .lucide-clock { animation: icon-tick 1s steps(4) infinite; }
+.btn:hover:not(:disabled) .lucide-scroll-text { animation: icon-down 900ms var(--ease-out) infinite; }
+
+/* Variant-specific aura: danger throbs red, amber/success breathe in their own colour */
+.btn-danger:hover:not(:disabled) { animation: aura-throb 1.1s ease-in-out infinite; }
+.btn-amber:hover:not(:disabled),
+.btn-success:hover:not(:disabled) { animation: aura-breathe 1.6s ease-in-out infinite; }
+
+@keyframes icon-spin { to { transform: rotate(360deg); } }
+@keyframes icon-spin-back { to { transform: rotate(-360deg); } }
+@keyframes icon-spin-q { to { transform: rotate(90deg); } }
+@keyframes icon-lock {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-3px) rotate(-8deg); }
+  65% { transform: translateY(1.5px) rotate(4deg); }
+  100% { transform: translateY(0); }
+}
+@keyframes icon-unlock { 50% { transform: translateY(-2px) rotate(12deg); } }
+@keyframes icon-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.35); filter: drop-shadow(0 0 6px currentColor); }
+  100% { transform: scale(1); }
+}
+@keyframes icon-swing {
+  25% { transform: rotate(-18deg); }
+  60% { transform: rotate(12deg); }
+  100% { transform: rotate(0); }
+}
+@keyframes icon-flash {
+  0% { transform: scale(1); }
+  30% { transform: scale(0.82); }
+  55% { transform: scale(1.18); filter: drop-shadow(0 0 8px #fff) brightness(1.8); }
+  100% { transform: scale(1); }
+}
+@keyframes nudge-out {
+  50% { transform: translate(3px, -3px); }
+}
+@keyframes nudge-x {
+  50% { transform: translateX(4px); }
+}
+@keyframes icon-copy {
+  40% { transform: translate(-3px, -3px); }
+  70% { transform: translate(1px, 1px); }
+}
+@keyframes icon-key {
+  50% { transform: rotate(-35deg) translateX(1px); }
+  100% { transform: rotate(0); }
+}
+@keyframes icon-twinkle {
+  40% { transform: scale(1.3) rotate(20deg); filter: drop-shadow(0 0 6px currentColor); }
+}
+@keyframes icon-up {
+  50% { transform: translateY(-3px); }
+}
+@keyframes icon-down {
+  50% { transform: translateY(3px); }
+}
+@keyframes icon-shake {
+  20% { transform: rotate(-12deg); }
+  40% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); }
+  80% { transform: rotate(3deg); }
+}
+@keyframes icon-pulse {
+  50% { transform: scale(1.18); filter: drop-shadow(0 0 6px currentColor); }
+}
+@keyframes icon-scan {
+  0%, 100% { transform: translateY(-1.5px); }
+  50% { transform: translateY(1.5px); filter: drop-shadow(0 0 5px currentColor); }
+}
+@keyframes icon-search {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(2px, -1px); }
+  75% { transform: translate(-2px, 1px); }
+}
+@keyframes icon-tick { to { transform: rotate(360deg); } }
+@keyframes aura-throb {
+  50% { box-shadow: 0 0 0 2px rgb(var(--btn-accent) / 0.6), 0 0 34px rgb(var(--btn-accent) / 0.75), 0 0 70px rgb(var(--btn-accent) / 0.3); }
+}
+@keyframes aura-breathe {
+  50% { box-shadow: 0 0 0 2px rgb(var(--btn-accent) / 0.5), 0 0 30px rgb(var(--btn-accent) / 0.6); }
+}
+
+/* ======================================================================
+   Cursor spotlight + proximity-revealed dot grid (move by transform only)
+   ====================================================================== */
+.cursor-spotlight,
+.cursor-dots {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  transform: translate3d(-9999px, 0, 0);
+  will-change: transform;
+}
+
+.cursor-spotlight {
+  width: 720px;
+  height: 720px;
+  background: radial-gradient(circle, rgba(103, 232, 249, 0.1), rgba(56, 189, 248, 0.04) 35%, transparent 65%);
+  mix-blend-mode: screen;
+}
+
+.cursor-dots {
+  width: 400px;
+  height: 400px;
+  background-image: radial-gradient(rgba(186, 230, 253, 0.55) 1px, transparent 1.6px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.45) 35%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.45) 35%, transparent 70%);
+  opacity: 0.55;
+}
+
+/* Proximity reveal on HUD tiles (--prox set from cursor distance) */
+.kpi-box,
+.pipeline-step {
+  --prox: 0;
+}
+
+.kpi-box {
+  box-shadow: 0 0 calc(var(--prox) * 26px) rgba(56, 189, 248, calc(var(--prox) * 0.22));
+  border-color: rgba(103, 232, 249, calc(0.14 + var(--prox) * 0.3));
+}
+
+.kpi-box::after {
+  width: calc(28px + var(--prox) * 40px);
+}
+
+.pipeline-step:not(.active):not(.done) {
+  color: rgba(203, 213, 225, calc(0.55 + var(--prox) * 0.45));
+  border-color: rgba(148, 163, 184, calc(0.14 + var(--prox) * 0.3));
+}
+
+/* ======================================================================
+   Scramble text, auth redirect notice
+   ====================================================================== */
+.scramble {
+  position: relative;
+  display: inline-block;
+}
+
+.scramble-ghost {
+  visibility: hidden;
+}
+
+.scramble-live {
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+}
+
+.auth-redirect {
+  margin: 30vh auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn .lucide,
+  .btn-danger:hover,
+  .btn-amber:hover,
+  .btn-success:hover,
+  .btn-ripple {
+    animation: none !important;
+  }
 }

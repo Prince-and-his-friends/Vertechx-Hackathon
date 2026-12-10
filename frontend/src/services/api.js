@@ -59,20 +59,32 @@ export function getAuthSession() {
   return { token, role, expires };
 }
 
+// Route guards listen for this event so a sign-out / expiry / 401 anywhere locks every view at once.
+function emitAuthChange() {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('ghost:auth'));
+  } catch {
+    // non-browser (tests)
+  }
+}
+
 export function setAuthSession({ token, role, expires }) {
   const storage = getStorage();
   if (!storage) return;
   if (token) storage.setItem(TOKEN_KEY, token);
   if (role) storage.setItem(ROLE_KEY, role);
   if (expires) storage.setItem(EXPIRES_KEY, String(expires));
+  emitAuthChange();
 }
 
 export function clearAuthSession() {
   const storage = getStorage();
   if (!storage) return;
+  const had = storage.getItem(TOKEN_KEY);
   storage.removeItem(TOKEN_KEY);
   storage.removeItem(ROLE_KEY);
   storage.removeItem(EXPIRES_KEY);
+  if (had) emitAuthChange();
 }
 
 async function handleResponse(res) {
