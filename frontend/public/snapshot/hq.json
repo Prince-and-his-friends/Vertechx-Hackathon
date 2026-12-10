@@ -1,0 +1,82 @@
+{
+  "status": {
+    "epoch": 7,
+    "state": "RELEASE_OPEN",
+    "active_version": 1,
+    "timelock": false,
+    "t0": 1796880000,
+    "r0": 14892110,
+    "server_time": 1796880120,
+    "threshold": 3,
+    "quorum": { "release": 3, "archive": 0, "switch": 0 },
+    "tokens_ready": true,
+    "archive_open": false,
+    "tamper": "off"
+  },
+  "fairness": {
+    "epoch": 7,
+    "versions": {
+      "1": {
+        "theta": {
+          "-1": { "min": 27.9, "max": 28.28, "spread": 0.38 },
+          "0": { "min": 45.1, "max": 45.49, "spread": 0.39 },
+          "1": { "min": 66.2, "max": 66.61, "spread": 0.41 }
+        },
+        "swaps_used": 1420
+      },
+      "2": {
+        "theta": {
+          "-1": { "min": 28.0, "max": 28.42, "spread": 0.42 },
+          "0": { "min": 45.05, "max": 45.47, "spread": 0.42 },
+          "1": { "min": 66.1, "max": 66.54, "spread": 0.44 }
+        },
+        "swaps_used": 1385
+      }
+    },
+    "constraints": {
+      "papers": 1000,
+      "questions_per_paper": 90,
+      "per_topic": 9,
+      "max_per_setter_seen": 6,
+      "unique_sets": true,
+      "groups_disjoint": true
+    },
+    "setter_exposure": {
+      "1": [
+        { "setter": 1, "max_in_any_paper": 5 },
+        { "setter": 2, "max_in_any_paper": 6 },
+        { "setter": 3, "max_in_any_paper": 5 },
+        { "setter": 4, "max_in_any_paper": 6 },
+        { "setter": 5, "max_in_any_paper": 5 }
+      ],
+      "2": [
+        { "setter": 21, "max_in_any_paper": 5 },
+        { "setter": 22, "max_in_any_paper": 5 },
+        { "setter": 23, "max_in_any_paper": 6 }
+      ]
+    },
+    "sensitivity": { "worst": { "-1": 0.43, "0": 0.45, "1": 0.47 }, "runs": 20 }
+  },
+  "anchor": {
+    "epoch": 7,
+    "root": "a9c4f21d08e73b64a1209c8e5f1d44b3e7c90a12d45f67890123456789abcdef",
+    "root_sig": "snapshot_sig_placeholder",
+    "sign_pub": "snapshot_sign_pub",
+    "sign_fpr": "A4F9-21BC-8E04-77D1",
+    "audit_pub": "snapshot_audit_pub",
+    "audit_fpr": "C912-0B4E-55A3-11F8",
+    "r0": 14892110,
+    "chain_head": "44bc9012de34fa567890bcdef123456789abcdef0123456789abcdef01234567",
+    "external_ref": "https://gist.github.com/example/ghost-paper-anchor"
+  },
+  "codes": {
+    "center": 401,
+    "version": 1,
+    "token": "AQAAAA401_snapshot_token_155_chars_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345678",
+    "sms": "GP1 AQAAAA401_snapshot_token_155_chars_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345678",
+    "voice": "4K9M2R7PA-8QW3XN5TB-6YH4ZP9VC-2JM7KD8LF",
+    "bytes": 116,
+    "chars": 155,
+    "voice_chars": 36
+  }
+}

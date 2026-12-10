@@ -1,15 +1,343 @@
-/* Owner: Sanmay. Tailwind v4: theme tokens go in @theme (no tailwind.config.js). */
+/* VertechX ASTRA / GHOST PAPER — Tailwind v4 Tokens & Pure-CSS Cosmic Stage */
 @import "tailwindcss";
 
 @theme {
   --color-space-950: #050816;
-  --color-space-900: #0B1120;
-  --color-star: #22D3EE;
-  --color-star-2: #38BDF8;
-  --color-nebula: #8B5CF6;
-  --color-verify: #10B981;
-  --color-alert: #EF4444;
+  --color-space-900: #0b1120;
+  --color-star: #22d3ee;
+  --color-star-2: #38bdf8;
+  --color-nebula: #8b5cf6;
+  --color-verify: #10b981;
+  --color-alert: #ef4444;
+  --color-astra-amber: #f59e0b;
 }
 
-html, body, #root { min-height: 100%; }
-body { background: var(--color-space-950); color: #E5E7EB; margin: 0; }
+:root {
+  /* Core Space Palette */
+  --bg-void: #050816;
+  --bg-deep: #0b1120;
+  --bg-elevated: #0f172a;
+  --glass-bg: rgba(15, 23, 42, 0.72);
+  --glass-bg-strong: rgba(11, 17, 32, 0.88);
+  --glass-hover: rgba(30, 41, 59, 0.78);
+
+  /* Accents (ASTRA + Cyber) */
+  --cyan: #22d3ee;
+  --sky: #38bdf8;
+  --violet: #8b5cf6;
+  --amber: #f59e0b;
+  --amber-bright: #fbbf24;
+  --green: #10b981;
+  --red: #ef4444;
+
+  /* Borders */
+  --border-subtle: rgba(56, 189, 248, 0.18);
+  --border-strong: rgba(34, 211, 238, 0.42);
+  --border-violet: rgba(139, 92, 246, 0.34);
+  --border-red: rgba(239, 68, 68, 0.52);
+  --border-green: rgba(16, 185, 129, 0.45);
+  --border-amber: rgba(245, 158, 11, 0.45);
+
+  /* Text (WCAG AA compliant on #050816 / #0F172A) */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  /* Typography (offline-safe system stacks matching IBM Plex aesthetic) */
+  --font-sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radii & Motion */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-med: 260ms;
+  --dur-slow: 520ms;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--bg-void);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+    color-scheme: dark;
+  }
+
+  #root {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-inline: none;
+    text-align: left;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    isolation: isolate;
+  }
+
+  h1, h2, h3, h4 {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  p {
+    margin: 0;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+    color: inherit;
+  }
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Pure-CSS Starfield & Nebula Stage (GPU transform/opacity only) ---------- */
+.astra-stage {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 80% 55% at 15% 10%, rgba(139, 92, 246, 0.14), transparent 65%),
+    radial-gradient(ellipse 70% 50% at 85% 88%, rgba(34, 211, 238, 0.11), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 50% 0%, rgba(245, 158, 11, 0.06), transparent 65%),
+    linear-gradient(180deg, #050816 0%, #080f24 52%, #050816 100%);
+}
+
+.astra-stars,
+.astra-stars-far {
+  position: absolute;
+  inset: -40px;
+  background-repeat: repeat;
+  will-change: transform, opacity;
+}
+
+.astra-stars {
+  background-image:
+    radial-gradient(1.5px 1.5px at 24px 36px, rgba(248, 250, 252, 0.85), transparent),
+    radial-gradient(1px 1px at 92px 114px, rgba(34, 211, 238, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 165px 48px, rgba(251, 191, 36, 0.75), transparent),
+    radial-gradient(1px 1px at 218px 168px, rgba(248, 250, 252, 0.65), transparent),
+    radial-gradient(1.2px 1.2px at 44px 190px, rgba(139, 92, 246, 0.7), transparent),
+    radial-gradient(1px 1px at 275px 95px, rgba(248, 250, 252, 0.75), transparent);
+  background-size: 310px 230px;
+  opacity: 0.75;
+  animation: astra-drift 75s linear infinite;
+}
+
+.astra-stars-far {
+  background-image:
+    radial-gradient(1px 1px at 18px 80px, rgba(203, 213, 225, 0.5), transparent),
+    radial-gradient(1px 1px at 130px 20px, rgba(56, 189, 248, 0.45), transparent),
+    radial-gradient(1px 1px at 210px 140px, rgba(248, 250, 252, 0.4), transparent),
+    radial-gradient(1px 1px at 76px 175px, rgba(251, 191, 36, 0.45), transparent);
+  background-size: 260px 210px;
+  opacity: 0.5;
+  animation: astra-twinkle 8s ease-in-out infinite alternate;
+}
+
+/* Subtle HUD orbital grid overlay */
+.astra-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at 50% 35%, rgba(0, 0, 0, 0.75), transparent 85%);
+}
+
+@keyframes astra-drift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-155px, -115px, 0);
+  }
+}
+
+@keyframes astra-twinkle {
+  0% {
+    opacity: 0.38;
+  }
+  100% {
+    opacity: 0.72;
+  }
+}
+
+/* ---------- Required Keyframe Animations (transform & opacity only) ---------- */
+
+/* 1. Quorum unlock: 2/3 -> 3/3 glow transition */
+@keyframes quorum-unlock {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-quorum-unlock {
+  animation: quorum-unlock 520ms var(--ease-snappy) forwards;
+}
+
+/* 2. Red shockwave on tamper alert */
+@keyframes tamper-shockwave {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(1.04);
+    opacity: 0.28;
+  }
+  100% {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+}
+
+@keyframes tamper-card-enter {
+  0% {
+    transform: translate3d(0, -6px, 0) scale(0.985);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.tamper-alert-shell {
+  position: relative;
+  animation: tamper-card-enter 280ms var(--ease-snappy) both;
+}
+
+.tamper-alert-shell::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid rgba(239, 68, 68, 0.75);
+  pointer-events: none;
+  animation: tamper-shockwave 1.15s var(--ease-snappy) 2;
+}
+
+/* 3. Page & Card entrance */
+@keyframes hud-enter {
+  0% {
+    transform: translate3d(0, 8px, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.hud-enter {
+  animation: hud-enter 240ms var(--ease-snappy) both;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.55;
+  }
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0.42;
+  }
+}
+
+.skeleton-bar {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.7), rgba(51, 65, 85, 0.85), rgba(30, 41, 59, 0.7));
+  border-radius: 6px;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+/* Accessibility: honor reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .astra-stars,
+  .astra-stars-far,
+  .animate-quorum-unlock,
+  .tamper-alert-shell,
+  .tamper-alert-shell::after,
+  .hud-enter,
+  .live-dot,
+  .skeleton-bar,
+  .spin {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
