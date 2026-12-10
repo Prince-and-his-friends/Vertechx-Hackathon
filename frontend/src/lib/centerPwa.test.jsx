@@ -58,11 +58,6 @@ function concatU8(...parts) {
 function installMemoryIndexedDb() {
   const dbs = new Map()
   const makeReq = () => ({ result: undefined, error: null, onsuccess: null, onerror: null, oncomplete: null, onupgradeneeded: null })
-  const fire = (fn, ctx) => {
-    queueMicrotask(() => {
-      if (typeof fn === 'function') fn.call(ctx)
-    })
-  }
 
   globalThis.indexedDB = {
     open(dbName) {
@@ -88,16 +83,22 @@ function installMemoryIndexedDb() {
               get(k) {
                 const r = makeReq()
                 r.result = map.get(k)
-                fire(r.onsuccess, r)
+                queueMicrotask(() => {
+                  if (typeof r.onsuccess === 'function') r.onsuccess.call(r)
+                })
                 return r
               },
               put(v, k) {
                 map.set(k, structuredClone(v))
-                fire(tx.oncomplete, tx)
+                queueMicrotask(() => {
+                  if (typeof tx.oncomplete === 'function') tx.oncomplete.call(tx)
+                })
               },
               delete(k) {
                 map.delete(k)
-                fire(tx.oncomplete, tx)
+                queueMicrotask(() => {
+                  if (typeof tx.oncomplete === 'function') tx.oncomplete.call(tx)
+                })
               },
             })
             return tx

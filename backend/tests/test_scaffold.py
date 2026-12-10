@@ -23,12 +23,16 @@ def test_unknown_api_path_is_404_not_spa():
 
 
 def test_timelock_p2_routes_return_404_when_off(monkeypatch):
+    from backend import auth
     from backend.main import app
 
     monkeypatch.setenv("TIMELOCK", "off")
+    token, _ = auth.create_bearer_token("admin", "admin")
+    headers = {"Authorization": f"Bearer {token}"}
     with TestClient(app) as client:
-        r = client.post("/api/timelock/demo", json={"text": "hello"})
-        assert r.status_code == 404
+        assert client.post("/api/timelock/demo", json={"text": "hello"}, headers=headers).status_code == 404
+        assert client.get("/api/timelock/demo/nonexistent", headers=headers).status_code == 404
+        assert client.post("/api/beacon", json={"round": 1, "signature": "00" * 48}, headers=headers).status_code == 404
 
 
 def test_spa_dist_and_path_traversal_guard():
@@ -48,14 +52,13 @@ def test_spa_dist_and_path_traversal_guard():
 def test_api_contract_routes_registered():
     from backend.main import app
 
-    mounted = set()
-    for route in app.routes:
-        path = getattr(route, "path", None)
-        methods = getattr(route, "methods", None) or set()
-        if path and path.startswith("/api"):
-            for m in methods:
-                if m in ("GET", "POST"):
-                    mounted.add((m, path))
+    mounted = {
+        (method.upper(), path)
+        for path, ops in app.openapi().get("paths", {}).items()
+        if path.startswith("/api")
+        for method in ops
+        if method.upper() in ("GET", "POST")
+    }
 
     expected = {
         ("GET", "/api/health"),
