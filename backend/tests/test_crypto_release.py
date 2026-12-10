@@ -260,6 +260,18 @@ def _load_card(artifacts_dir: Path, filename: str) -> dict:
     return json.loads((artifacts_dir / "cards" / filename).read_text(encoding="utf-8"))
 
 
+def _install_fake_clock(monkeypatch) -> dict[str, int]:
+    """Deterministic clock so T0_DELAY_S=2 never flakes on slower machines."""
+    clock = {"ts": int(time.time())}
+
+    def fake_time() -> float:
+        return float(clock["ts"])
+
+    monkeypatch.setattr(setup_ceremony.time, "time", fake_time)
+    monkeypatch.setattr(release_routes.time, "time", fake_time)
+    return clock
+
+
 # --- Step A tests ---
 
 
@@ -655,6 +667,7 @@ def test_signed_request_auth_rejections_and_sync(ghost_env):
 def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
     client = ghost_env["client"]
     artifacts = ghost_env["artifacts_dir"]
+    clock = _install_fake_clock(ghost_env["monkeypatch"])
     admin = _login(client, "admin", "admin-secret-pw")
     adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
 
@@ -727,8 +740,8 @@ def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
     finally:
         conn.close()
 
-    # Wait past T0 (T0_DELAY_S=2), then /status triggers release and wipes S.
-    time.sleep(2.5)
+    # Advance past T0 (T0_DELAY_S=2), then /status triggers release and wipes S.
+    clock["ts"] += 3
     st = client.get("/api/status").json()
     assert st["state"] == "RELEASE_OPEN"
     assert st["tokens_ready"] is True
@@ -775,6 +788,7 @@ def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
 def test_v2_switch_archive_quorum_receipts_and_reset_hygiene(ghost_env):
     client = ghost_env["client"]
     artifacts = ghost_env["artifacts_dir"]
+    clock = _install_fake_clock(ghost_env["monkeypatch"])
     admin = _login(client, "admin", "admin-secret-pw")
     adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
 
@@ -856,8 +870,8 @@ def test_v2_switch_archive_quorum_receipts_and_reset_hygiene(ghost_env):
             assert res.json()["switched"] is True
             assert res.json()["active_version"] == 2
 
-    # Wait past T0 -> tokens must be version 2 and open v2 package.
-    time.sleep(2.5)
+    # Advance past T0 -> tokens must be version 2 and open v2 package.
+    clock["ts"] += 3
     assert client.get("/api/status").json()["state"] == "RELEASE_OPEN"
 
     # Compromise switch refused after RELEASE_OPEN.

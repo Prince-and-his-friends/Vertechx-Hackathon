@@ -165,18 +165,18 @@ def run(
                 checkpoint=True,
             )
 
-            # Step 3: Release secret S, Archive secret A, T0, optional timelock T & R0.
+            # Step 3: Release secret S, Archive secret A, optional timelock T & R0.
             S_buf = bytearray(secrets.token_bytes(32))
             A_buf = bytearray(secrets.token_bytes(32))
-            now_ts = int(time.time())
             delay_s = int(db.get_setting("T0_DELAY_S", "180") or "180")
-            t0 = now_ts + delay_s
 
             if use_timelock:
+                t0: int = int(time.time()) + delay_s
                 r0: int | None = tl.compute_r0(t0)
                 T_buf = bytearray(secrets.token_bytes(32))
                 ct_t: str | None = tl.encrypt(bytes(T_buf), r0)
             else:
+                t0 = 0  # Computed after heavy setup IO so full T0_DELAY_S remains.
                 r0 = None
                 T_buf = None
                 ct_t = None
@@ -230,7 +230,7 @@ def run(
                 checkpoint=True,
             )
 
-            # Step 6: Build Merkle tree, sign root, store papers & anchor.
+            # Step 6: Build Merkle tree, sign root, store papers.
             root, proofs = merkle_ledger.build_tree(leaves_by_index)
             sign_key = cc.sign_key_from_S(bytes(S_buf))
             sign_pub_bytes = cc.ed25519_pub_bytes(sign_key)
@@ -263,33 +263,6 @@ def run(
                     ),
                 )
 
-            anchor_obj = {
-                "epoch": epoch,
-                "root": root_hex,
-                "root_fpr": root_fpr,
-                "root_sig": root_sig_b64,
-                "sign_pub": sign_pub_b64,
-                "sign_fpr": sign_fpr,
-                "audit_pub": audit_pub_b64,
-                "audit_fpr": audit_fpr,
-                "r0": r0,
-                "t0": t0,
-                "timelock": use_timelock,
-            }
-            anchor_json_str = json.dumps(anchor_obj, indent=2) + "\n"
-            conn.execute(
-                """
-                INSERT INTO anchors (
-                    epoch, root, root_sig, external_ref, r0, ct_t, beacon, anchor_json
-                ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?)
-                """,
-                (epoch, root_hex, root_sig_b64, r0, ct_t, anchor_json_str),
-            )
-            (artifacts_dir / f"anchor_{epoch}.json").write_text(
-                anchor_json_str, encoding="utf-8"
-            )
-
-            db.set_meta(conn, "t0", str(t0))
             db.set_meta(conn, "r0", None if r0 is None else str(r0))
             db.set_meta(conn, "sign_pub", sign_pub_b64)
             db.set_meta(conn, "root", root_hex)
@@ -356,6 +329,36 @@ def run(
                 )
                 if cid in QR_DEMO_CENTERS:
                     _write_qr_png(c_card_str, cards_dir / f"center_{cid}.png")
+
+            # Finalize T0 (when TIMELOCK=off), write anchor row + anchor JSON, and transition to MERKLE_ANCHORED.
+            if not use_timelock:
+                t0 = int(time.time()) + delay_s
+            anchor_obj = {
+                "epoch": epoch,
+                "root": root_hex,
+                "root_fpr": root_fpr,
+                "root_sig": root_sig_b64,
+                "sign_pub": sign_pub_b64,
+                "sign_fpr": sign_fpr,
+                "audit_pub": audit_pub_b64,
+                "audit_fpr": audit_fpr,
+                "r0": r0,
+                "t0": t0,
+                "timelock": use_timelock,
+            }
+            anchor_json_str = json.dumps(anchor_obj, indent=2) + "\n"
+            conn.execute(
+                """
+                INSERT INTO anchors (
+                    epoch, root, root_sig, external_ref, r0, ct_t, beacon, anchor_json
+                ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?)
+                """,
+                (epoch, root_hex, root_sig_b64, r0, ct_t, anchor_json_str),
+            )
+            (artifacts_dir / f"anchor_{epoch}.json").write_text(
+                anchor_json_str, encoding="utf-8"
+            )
+            db.set_meta(conn, "t0", str(t0))
 
             # Step 11: Final state MERKLE_ANCHORED checkpoint.
             db.set_meta(conn, "state", "MERKLE_ANCHORED")
