@@ -294,7 +294,7 @@ export default function HQDashboard() {
 
   return (
     <NavShell rightMeta={topMeta}>
-      <div className="stack-lg">
+      <div className="stack-lg reveal-stagger">
         {snapshotMode && (
           <div className="banner banner-warn">
             <div>
@@ -335,7 +335,9 @@ export default function HQDashboard() {
 
         {/* Header & Telemetry Bar */}
         <GlassCard
+          eyebrow={<><b>01</b> // Mission telemetry · live poll 2 s</>}
           title="HQ Mission Control"
+          className="hq-hero"
           subtitle={
             status?.timelock
               ? 'Time-lock active: drand beacon required at R0.'
@@ -382,7 +384,7 @@ export default function HQDashboard() {
                 <div className="kpi-value font-mono">E{status?.epoch ?? '—'}</div>
                 <div className="kpi-sub">{status?.state ?? '—'}</div>
               </div>
-              <div className="kpi-box">
+              <div className="kpi-box kpi-amber">
                 <div className="kpi-label">Active Paper Version</div>
                 <div className="kpi-value font-mono">v{status?.active_version ?? 1}</div>
                 <div className="kpi-sub">
@@ -391,7 +393,7 @@ export default function HQDashboard() {
               </div>
               <div className="kpi-box">
                 <div className="kpi-label">Server Clock</div>
-                <div className="kpi-value font-mono" style={{ fontSize: 18 }}>
+                <div className="kpi-value font-mono" style={{ fontSize: 26 }}>
                   {status?.server_time
                     ? new Date(status.server_time * 1000).toLocaleTimeString([], {
                         hour: '2-digit',
@@ -411,9 +413,9 @@ export default function HQDashboard() {
                     : '—'}
                 </div>
               </div>
-              <div className="kpi-box">
+              <div className={`kpi-box ${status?.tokens_ready ? 'kpi-green' : ''}`.trim()}>
                 <div className="kpi-label">Tokens & Archive</div>
-                <div className="kpi-value" style={{ fontSize: 18 }}>
+                <div className="kpi-value" style={{ fontSize: 24 }}>
                   {status?.tokens_ready ? '500 Tokens Ready' : 'Tokens Sealed'}
                 </div>
                 <div className="kpi-sub">
@@ -433,8 +435,9 @@ export default function HQDashboard() {
         )}
 
         {/* Setup & Quorums */}
-        <div className="grid-hud grid-hud-2">
+        <div className="grid-hud grid-hud-2 grid-hud-7-5">
           <GlassCard
+            eyebrow={<><b>02</b> // Ceremony</>}
             title="Ceremony & Epoch Controls"
             subtitle="Generate 3,000-question bank, 1,000 balanced papers, Merkle tree & center cards"
             icon={DatabaseZap}
@@ -563,6 +566,7 @@ export default function HQDashboard() {
           </GlassCard>
 
           <GlassCard
+            eyebrow={<><b>03</b> // Quorum</>}
             title="Trustee Quorums (3-of-5 Shamir)"
             subtitle="Live counts across release arming, emergency v2 switch, and archive unlock"
             icon={ShieldAlert}
@@ -600,6 +604,7 @@ export default function HQDashboard() {
 
         {/* Release Codes & Byte Meter */}
         <GlassCard
+          eyebrow={<><b>04</b> // Release codes</>}
           title="Center Release Codes (Offline & Online)"
           subtitle="QR / SMS (116 B, 155 chars) and Crockford Voice Code (4 groups of 9)"
           icon={QrCode}
@@ -654,7 +659,7 @@ export default function HQDashboard() {
             <div className="grid-hud grid-hud-2" style={{ alignItems: 'center' }}>
               <div className="stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
                 <div className="qr-frame">
-                  <QRCodeSVG value={codes.token} size={208} level="M" />
+                  <QRCodeSVG value={codes.token} size={240} level="M" />
                 </div>
                 <span className="badge badge-cyan font-mono">
                   Center {codes.center} · v{codes.version} · {codes.center > 400 ? 'OFFLINE MODE' : 'ONLINE MODE'}

@@ -64,3 +64,30 @@
 - Forensic tiers are labelled as *"evidence gap to runner-up"*, never probability of guilt, alongside *"A result names a paper copy, never a guilty person."*
 - Snapshot views display a persistent *"SNAPSHOT (not live)"* banner.
 - Live backend integration and real-phone QR/Ed25519 signing checks are pending Zaahid/Prince/Bhavaneeth endpoint & `src/lib/*` merges.
+
+## UI redesign — "Deep-Space Teal & Solar Amber" (branch `sanmay-ui`, not merged)
+
+Styling-only rebuild on top of `backup` (d8a74c0). No API call, poll interval, state, handler or honesty label changed.
+
+**Design system** (`src/styles/theme.css`, `components.css`, `fonts.css`)
+- Tokens: void `#05070B`, surface `#0B101B`, glass `rgba(15,23,42,.58)` + blur 16px + 1px `rgba(148,197,255,.14)` edge, Ion Cyan `#38BDF8→#67E8F9`, Solar Amber `#F59E0B`, Red Shift `#F43F5E` (alerts only), verify green `#10B981`. Violet removed → teal `#2DD4BF`. Old names (`--cyan`, `--violet`, `--red`, …) are aliases, so CenterPWA re-skins without edits.
+- Type: Space Grotesk (display, −0.03em), Inter (UI), JetBrains Mono + tabular-nums (telemetry). Self-hosted latin-only woff2 (~108 KB), precached → offline-safe, no CDN.
+- Finish: edge vignette, 2.8 % SVG film grain (stepped, off under reduced motion), HUD corner brackets, cursor-tracking specular rim on cards, mono eyebrows (`01 // …`), telemetry ticker.
+- **Button hover highlight** (all buttons, incl. HQ console): cursor-following inner glow, accent border + 2px ring + outer glow, one-shot light sweep, 2px lift. Same highlight on keyboard focus; disabled buttons never highlight.
+
+**WebGL backdrop** (`src/components/space/*`)
+- Plain `three` (lazy chunk `SpaceCanvas-*.js`, ~139 KB gzip): starfield (3.2k points), orbital ring + ticks + amber marker/trail, planet-limb fresnel, ACES Filmic + UnrealBloom (threshold .82) + OutputPass. Damped cursor parallax (lerp .06).
+- Only `/hq`, `/forensics`, `/audit` on screens > 768 px with WebGL2 and no reduced motion. Never on `/trustee`, `/center/*` or phones (chunk is not even requested). Excluded from the PWA precache.
+- DPR ≤ 1.5, paused on hidden tab, throttles to 30 fps if frames > 20 ms for 2 s, falls back to CSS if the first second < 30 fps, full dispose + `forceContextLoss` on unmount.
+- Demo override: `?ambient=off` (weak laptop / projector) · `?ambient=force` · `?ambient=auto` — remembered per tab. Check FPS in DevTools: `document.querySelector('.space-canvas-host-inner').dataset.fps`.
+
+**Verification (local backend + mock)**
+- vitest 25/25 (21 baseline + 4 new `ambientMode` tests) · build OK · check_vectors 14/14.
+- Entry JS 83.91 → 84.99 KB gzip (+1.1), CSS 5.84 → 9.03 KB gzip, precache 1279 → 1406 KiB (fonts).
+- Playwright, 5 routes × 375/1440 (+1920 HQ): 0 console errors, 0 horizontal overflow.
+- End-to-end through the UI on a local backend: admin login → hard reset (modal) → 3 trustee approvals on 390 px phones → RELEASE_OPEN, QR/SMS/voice codes → 3 archive approvals → forensics `collusion_2` = MIXED_SOURCES HIGH; tamper alert; audit verify.
+- 20× `/hq ↔ /trustee ↔ /audit` navigation: 1 canvas, no context warnings, heap flat.
+- Contrast (WCAG AA): muted text 6.1:1 on glass, secondary 10.3:1, primary 18:1.
+- Known limit: this container only has software GL (≈11 fps), so the 60 fps target must be confirmed on the demo laptop; the auto-fallback covers a slow GPU.
+
+**Ownership note:** `package.json`, `package-lock.json` (three + 3 @fontsource-variable fonts), `vite.config.js` (`globIgnores` for the 3D chunk, theme colour) and `index.html` (theme-color meta) are Bhavaneeth's files: needs his OK before merge.

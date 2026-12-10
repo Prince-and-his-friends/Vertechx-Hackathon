@@ -38,7 +38,10 @@ export function NavShell({ children, rightMeta }) {
         <div className="astra-stars" />
         <div className="astra-stars-far" />
         <div className="astra-grid" />
+        <div className="astra-limb" />
       </div>
+      <div className="astra-vignette" aria-hidden="true" />
+      <div className="astra-grain" aria-hidden="true" />
 
       <header className="astra-topbar">
         <div className="astra-topbar-inner">
@@ -82,6 +85,14 @@ export function NavShell({ children, rightMeta }) {
               {mockActive ? 'MOCK DATA ON' : 'LIVE API'}
             </button>
           </div>
+        </div>
+        <div className="astra-ticker" aria-hidden="true">
+          <span><b>SYS</b> // GHOST PAPER</span>
+          <span>AES-256-GCM</span>
+          <span>SHAMIR <b>3-OF-5</b></span>
+          <span>ED25519 SIGNED</span>
+          <span>MERKLE <b>1,024</b> LEAVES</span>
+          <span className="tick-amber">RELEASE GATE: SERVER CLOCK</span>
         </div>
       </header>
 

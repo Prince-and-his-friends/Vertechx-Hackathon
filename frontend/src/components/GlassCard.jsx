@@ -1,9 +1,11 @@
 import { memo } from 'react';
 
 /**
- * Translucent cosmic glass card with optional interactive hover lift and tone.
+ * Translucent glass HUD card: corner brackets, cursor-tracking specular rim
+ * (pointer vars are set by NavShell without re-rendering), optional mono eyebrow.
  */
 export const GlassCard = memo(function GlassCard({
+  eyebrow,
   title,
   subtitle,
   icon: Icon,
@@ -26,14 +28,27 @@ export const GlassCard = memo(function GlassCard({
     >
       {(title || actions) && (
         <header className="card-header">
-          <div>
+          <div style={{ minWidth: 0 }}>
+            {eyebrow && (
+              <div className="hud-eyebrow" style={{ marginBottom: 8 }}>
+                {eyebrow}
+              </div>
+            )}
             {title && (
               <h2 className="card-title">
-                {Icon && <Icon size={17} style={{ color: 'var(--cyan)', flexShrink: 0 }} />}
+                {Icon && (
+                  <span className="card-title-icon" aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
+                )}
                 <span>{title}</span>
               </h2>
             )}
-            {subtitle && <p className="card-subtitle">{subtitle}</p>}
+            {subtitle && (
+              <p className="card-subtitle" style={Icon ? undefined : { paddingLeft: 0 }}>
+                {subtitle}
+              </p>
+            )}
           </div>
           {actions && <div className="row-wrap">{actions}</div>}
         </header>
