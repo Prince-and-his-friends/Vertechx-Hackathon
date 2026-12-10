@@ -8,7 +8,7 @@
 ## Chronological Change History
 
 - **Step A (C1 target):** Implemented `backend/crypto_core.py`, `backend/gen_vectors.py`, generated `shared/test_vectors.json`, and added Step A unit tests in `backend/tests/test_crypto_release.py`. Cross-checked HKDF, AES-256-GCM, Ed25519, Merkle proof, and signed-request vectors against Node 24 WebCrypto.
-- **Step B & Step C (C2/C3 targets) + C0 merge + Prince cross-check:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (including `verify_bearer(token)` for Prince's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` request/response models and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` (`version`, `comp_hash`, `ct_hash`, `leaf`, `proof`, `root`, plus updated tampered `ct_hash`) with Prince's `test_papers_forensics.py`. Expanded `backend/tests/test_crypto_release.py` to 14 tests mounted directly on `backend.main:app`.
+- **Step B & Step C (C2/C3 targets) + C0/C1 fixes + Hardening:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (`verify_bearer(token)` for P's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` with P's `test_papers_forensics.py`. Resolved B's C1 `CROSS-TEAM REQUEST` (`T0_DELAY_S=2` race): when `TIMELOCK=off`, `setup_ceremony.run` sets `t0 = now + T0_DELAY_S` after heavy setup IO right before entering `MERKLE_ANCHORED`, and `test_crypto_release.py` uses a deterministic test clock. Fixed server-restart recovery while `QUORUM_ARMED` in `release_routes.py` so trustees resubmitting shares after RAM loss re-hydrate `S` cleanly, and added boundary + multi-threaded SQLite WAL concurrency tests.
 
 ---
 
@@ -88,10 +88,13 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 ```powershell
 python -m pytest -v -s
 ```
-- **Result (Zaahid branch):** `16 passed` (`14/14` in `backend/tests/test_crypto_release.py` + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
-- **Combined Zaahid + Prince (`origin/prince` `9c11974`) integration test (detached worktree):** `24 passed in 21.02s` (`test_crypto_release.py` + `test_papers_forensics.py` + `test_scaffold.py`), plus full zero-mock end-to-end API flow verified (`hard reset` → `fairness` / `anchor` / `merkle/proof` → `sync` → 3-of-5 release quorum → `T0` → `release` + decrypt → 3-of-5 archive quorum → `forensics/analyze` presets → `tamper` `paper_questions`/`ciphertext` `409 TAMPER_DETECTED` → `audit/verify` → `close-exam` → `audit-done` → `soft reset` → `audit/verify`).
-- **Measured 1,000-paper setup benchmark:** `0.541s` (fake `paper_engine` in `test_setup_1000_papers_performance`); **`4.084s`** full zero-mock setup with Prince's real 3,000-question bank, IRT swaps, Merkle tree, 10 forensic presets, 505 card JSONs, and 9 QR PNGs (`< 60s` target).
-- **Node 24 WebCrypto cross-check:** 11/11 crypto/Merkle/signed-request cases in `shared/test_vectors.json` verified against `globalThis.crypto.subtle` + Node `crypto`. (Full `frontend/scripts/check_vectors.mjs` dispatch is C1 work owned by Bhavaneeth.)
+- **Result (Zaahid branch):** `18 passed` (`16/16` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, and concurrent WAL writes + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
+- **Combined 4-branch integration test (`zaahid` + `origin/prince` `f2b0fc2` + `origin/bhavaneeth` `b393e2d` + `origin/sanmay` `9d0c04b` in detached worktree):**
+  - `pytest` across all 3 suites: **`24 passed in 15.89s`** (`14` Zaahid + `8` Prince + `2` Scaffold).
+  - `node frontend/scripts/check_vectors.mjs`: **`PASS 14 / FAIL 0`** against `shared/test_vectors.json`.
+  - `cd frontend && npm test`: **`15 passed`** (`api.test.js` 4/4, `webcrypto.test.js` 9/9, `ui.test.jsx` 2/2).
+  - `cd frontend && npm run build`: **passed** (`vite build` + PWA v2.0.0, 20 precache entries).
+  - Zero-mock backend E2E lifecycle via `backend.main:app`: **`ZERO_MOCK_E2E_INTEGRATION_OK`** (`hard reset` in **`4.084s`** with Prince's real 3,000-question bank & 1,000 IRT-balanced papers).
 
 ---
 

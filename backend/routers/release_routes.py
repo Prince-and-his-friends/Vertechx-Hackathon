@@ -361,7 +361,7 @@ def submit_quorum_share(
                     if extra_S != recovered_S:
                         raise ValueError("Extra share inconsistent with armed S")
             except ValueError as exc:
-                if snap["state"] == "MERKLE_ANCHORED":
+                if ss.get_S() is None:
                     ss.clear_shares("release")
                 else:
                     ss.remove_share("release", trustee_id)
@@ -379,9 +379,10 @@ def submit_quorum_share(
                     trustees=trustee_list,
                 ) from exc
 
-            if snap["state"] == "MERKLE_ANCHORED":
+            if ss.get_S() is None:
                 ss.set_S(recovered_S)
-                ss.mark_release_armed(trustee_list)
+            ss.mark_release_armed(trustee_list)
+            if snap["state"] == "MERKLE_ANCHORED":
                 with db.write() as conn:
                     db.set_meta(conn, "state", "QUORUM_ARMED")
                     _append_audit(

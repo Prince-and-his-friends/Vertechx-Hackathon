@@ -260,6 +260,18 @@ def _load_card(artifacts_dir: Path, filename: str) -> dict:
     return json.loads((artifacts_dir / "cards" / filename).read_text(encoding="utf-8"))
 
 
+def _install_fake_clock(monkeypatch) -> dict[str, int]:
+    """Deterministic clock so T0_DELAY_S=2 never flakes on slower machines."""
+    clock = {"ts": int(time.time())}
+
+    def fake_time() -> float:
+        return float(clock["ts"])
+
+    monkeypatch.setattr(setup_ceremony.time, "time", fake_time)
+    monkeypatch.setattr(release_routes.time, "time", fake_time)
+    return clock
+
+
 # --- Step A tests ---
 
 
@@ -655,6 +667,7 @@ def test_signed_request_auth_rejections_and_sync(ghost_env):
 def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
     client = ghost_env["client"]
     artifacts = ghost_env["artifacts_dir"]
+    clock = _install_fake_clock(ghost_env["monkeypatch"])
     admin = _login(client, "admin", "admin-secret-pw")
     adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
 
@@ -727,8 +740,8 @@ def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
     finally:
         conn.close()
 
-    # Wait past T0 (T0_DELAY_S=2), then /status triggers release and wipes S.
-    time.sleep(2.5)
+    # Advance past T0 (T0_DELAY_S=2), then /status triggers release and wipes S.
+    clock["ts"] += 3
     st = client.get("/api/status").json()
     assert st["state"] == "RELEASE_OPEN"
     assert st["tokens_ready"] is True
@@ -775,6 +788,7 @@ def test_release_gate_five_shares_before_t0_bad_share_and_unlock(ghost_env):
 def test_v2_switch_archive_quorum_receipts_and_reset_hygiene(ghost_env):
     client = ghost_env["client"]
     artifacts = ghost_env["artifacts_dir"]
+    clock = _install_fake_clock(ghost_env["monkeypatch"])
     admin = _login(client, "admin", "admin-secret-pw")
     adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
 
@@ -856,8 +870,8 @@ def test_v2_switch_archive_quorum_receipts_and_reset_hygiene(ghost_env):
             assert res.json()["switched"] is True
             assert res.json()["active_version"] == 2
 
-    # Wait past T0 -> tokens must be version 2 and open v2 package.
-    time.sleep(2.5)
+    # Advance past T0 -> tokens must be version 2 and open v2 package.
+    clock["ts"] += 3
     assert client.get("/api/status").json()["state"] == "RELEASE_OPEN"
 
     # Compromise switch refused after RELEASE_OPEN.
@@ -1099,6 +1113,146 @@ def test_init_status_error_cases_and_expired_bearer(ghost_env):
     assert r_exp.status_code == 401
     assert r_exp.json()["detail"]["error"] == "NOT_AUTHENTICATED"
     assert auth.verify_bearer(admin["token"])["role"] == "admin"
+
+
+def test_boundary_values_and_invalid_inputs():
+    S = secrets.token_bytes(32)
+    skey = cc.sign_key_from_S(S)
+    s2 = cc.seed(S, 2**32 - 1, 500, 2)
+    prefix = b"\xaa" * 12
+
+    # Boundary center 1 & 500, max uint32 epoch, version 1 & 2.
+    for c in (1, 500):
+        for v in (1, 2):
+            vc = cc.voice_encode(c, v, s2)
+            assert cc.voice_decode(vc) == (c, v, s2)
+            tok = cc.build_token(skey, 2**32 - 1, c, v, 100, 200, s2, prefix)
+            parsed = cc.parse_token(tok)
+            assert (parsed["epoch"], parsed["center"], parsed["ver"]) == (2**32 - 1, c, v)
+
+    # Out-of-range boundaries rejected.
+    for bad_c in (0, 501):
+        with pytest.raises(ValueError):
+            cc.voice_encode(bad_c, 1, s2)
+        with pytest.raises(ValueError):
+            cc.build_token(skey, 1, bad_c, 1, 100, 200, s2, prefix)
+    for bad_v in (0, 3):
+        with pytest.raises(ValueError):
+            cc.voice_encode(1, bad_v, s2)
+        with pytest.raises(ValueError):
+            cc.build_token(skey, 1, 1, bad_v, 100, 200, s2, prefix)
+    with pytest.raises(ValueError):
+        cc.build_token(skey, 0, 1, 1, 100, 200, s2, prefix)
+    with pytest.raises(ValueError):
+        cc.unb64u("not+valid=b64u")
+
+
+def test_quorum_armed_restart_recovery_and_concurrency(ghost_env):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = ghost_env["client"]
+    artifacts = ghost_env["artifacts_dir"]
+    clock = _install_fake_clock(ghost_env["monkeypatch"])
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    r_setup = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert r_setup.status_code == 200
+    epoch = r_setup.json()["epoch"]
+    cards = {i: _load_card(artifacts, f"trustee_{i}.json") for i in range(1, 6)}
+
+    # Bad inputs and wrong-state checks before arming/release.
+    assert client.post("/api/admin/close-exam", headers=adm_hdr).status_code == 409
+    assert client.post("/api/admin/audit-done", headers=adm_hdr).status_code == 409
+    assert client.get(f"/api/release/{epoch}/999/codes", headers=adm_hdr).status_code == 404
+
+    def post_share(tid: int, kind: str, share_str: str):
+        body = json.dumps({"kind": kind, "share": share_str}, separators=(",", ":")).encode("utf-8")
+        hdr = _signed_headers(
+            client, f"trustee:{tid}", cards[tid]["k"], "POST", f"/api/quorum/{epoch}/shares", body
+        )
+        return client.post(
+            f"/api/quorum/{epoch}/shares",
+            content=body,
+            headers={**hdr, "Content-Type": "application/json"},
+        )
+
+    # Bad share encoding & wrong x-coordinate.
+    assert post_share(1, "release", "bad=share").status_code == 422
+    assert post_share(1, "release", cards[2]["rs"]).status_code == 422
+
+    # Arm release quorum before T0.
+    for tid in (1, 2, 3):
+        assert post_share(tid, "release", cards[tid]["rs"]).status_code == 200
+    assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+
+    # Simulate server restart while QUORUM_ARMED (RAM cleared, DB stays QUORUM_ARMED).
+    ss.reset_all(clear_challenges=True)
+    assert ss.get_S() is None
+
+    # After T0 passes while S is missing, /status cannot release until trustees resubmit.
+    clock["ts"] += 3
+    assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+
+    # Corrupted share in resubmitted batch clears cleanly, then 3 valid shares release immediately.
+    assert post_share(1, "release", cards[1]["rs"]).status_code == 200
+    assert post_share(2, "release", cards[2]["rs"]).status_code == 200
+    bad_r = post_share(3, "release", cc.b64u(_flip_byte(cc.unb64u(cards[3]["rs"]), 18)))
+    assert bad_r.status_code == 422
+    assert client.get("/api/status").json()["quorum"]["release"] == 0
+
+    for tid in (1, 2, 4):
+        res_re = post_share(tid, "release", cards[tid]["rs"])
+        assert res_re.status_code == 200
+    assert res_re.json()["state"] == "RELEASE_OPEN"
+    assert res_re.json()["result"] == "released"
+
+    # Concurrent status checks and concurrent SQLite WAL receipt writes.
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        statuses = list(pool.map(lambda _: client.get("/api/status").json()["state"], range(6)))
+    assert all(s == "RELEASE_OPEN" for s in statuses)
+
+    c1_card = _load_card(artifacts, "center_1.json")
+    c7_card = _load_card(artifacts, "center_7.json")
+    c1_seed = cc.b64u(cc.hkdf(cc.unb64u(c1_card["f"]), b"auth", 32))
+    c7_seed = cc.b64u(cc.hkdf(cc.unb64u(c7_card["f"]), b"auth", 32))
+
+    def send_receipt(args):
+        cid, seed_b64, nonce_val = args
+        body = json.dumps(
+            {
+                "receipts": [
+                    {
+                        "nonce": nonce_val,
+                        "unlock_ts": clock["ts"],
+                        "code_type": "online",
+                        "reopens": [],
+                    }
+                ]
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        hdr = _signed_headers(client, f"center:{cid}", seed_b64, "POST", "/api/receipts", body)
+        return client.post(
+            "/api/receipts",
+            content=body,
+            headers={**hdr, "Content-Type": "application/json"},
+        )
+
+    tasks = [(1, c1_seed, f"n1-{k}") for k in range(5)] + [(7, c7_seed, f"n7-{k}") for k in range(5)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rcpt_responses = list(pool.map(send_receipt, tasks))
+    assert all(r.status_code == 200 and r.json()["stored"] == 1 for r in rcpt_responses)
+    conn = db.get_conn()
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 10
+        # Only one QUORUM_ARMED and one RELEASE_OPEN checkpoint recorded across restart/concurrency.
+        rel_ckpts = conn.execute(
+            "SELECT COUNT(*) FROM audit_log WHERE type = 'RELEASE_OPEN'"
+        ).fetchone()[0]
+        assert rel_ckpts == 1
+    finally:
+        conn.close()
 
 
 def test_setup_1000_papers_performance(tmp_path, monkeypatch):
