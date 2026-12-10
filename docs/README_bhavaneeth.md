@@ -35,3 +35,6 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
   - `node frontend/scripts/check_vectors.mjs`: `PASS 14 / FAIL 0`
 - Known limits:
   - Same honest limits as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; manual phone checks in Check #14 pending real-device HTTPS tunnel drill before C4 `main` push).
+
+## C3 — Hardening integration (`4fd138c` + `9afc627` + `10e1da0`)
+- Merged `origin/zaahid` (`4fd138c`: `setup_ceremony` bank distinctness retry), `origin/prince` (`9afc627`: `excerpt_3` multi-paper overlap guard + distinctness retry), and `origin/sanmay` (`10e1da0`: `EXAM_CLOSED` `chain_head` banner + browser anchor verification) with zero conflicts.
