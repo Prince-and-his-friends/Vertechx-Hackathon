@@ -158,36 +158,58 @@ export default function TrusteePortal() {
     [status, loadStatus],
   );
 
-  const handleStartScan = async () => {
+  const handleStartScan = () => {
     setError(null);
     setScanning(true);
-    try {
-      const stop = await startScan('trustee-qr-reader', async (text) => {
-        const ok = await handleParsedCardText(text);
-        if (ok) {
-          await stop?.();
-          stopScanRef.current = null;
-          setScanning(false);
-        }
-      });
-      stopScanRef.current = stop;
-    } catch (err) {
-      setScanning(false);
-      setError({
-        code: 'SCAN_ERROR',
-        message: err?.message || 'Camera unavailable. Paste card JSON below instead.',
-      });
-    }
   };
 
   const handleStopScan = async () => {
+    setScanning(false);
     try {
       await stopScanRef.current?.();
     } finally {
       stopScanRef.current = null;
-      setScanning(false);
     }
   };
+
+  // Start html5-qrcode only AFTER #trustee-qr-reader is mounted in the DOM
+  useEffect(() => {
+    if (!scanning) return undefined;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const stop = await startScan('trustee-qr-reader', async (text) => {
+          const ok = await handleParsedCardText(text);
+          if (ok && !cancelled) {
+            await stop?.();
+            stopScanRef.current = null;
+            setScanning(false);
+          }
+        });
+        if (cancelled) {
+          await stop?.();
+        } else {
+          stopScanRef.current = stop;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setScanning(false);
+          setError({
+            code: 'SCAN_ERROR',
+            message: err?.message || 'Camera unavailable. Paste card JSON below instead.',
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      const stop = stopScanRef.current;
+      stopScanRef.current = null;
+      stop?.().catch?.(() => {});
+    };
+  }, [scanning, handleParsedCardText]);
 
   const handleForgetCard = async () => {
     try {

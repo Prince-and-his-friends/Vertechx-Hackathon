@@ -5,6 +5,7 @@ import App from '../App.jsx';
 import { ByteMeter } from '../components/ByteMeter.jsx';
 import { Countdown } from '../components/Countdown.jsx';
 import { ErrorBanner } from '../components/ErrorBanner.jsx';
+import FairnessCharts from '../components/FairnessCharts.jsx';
 import { HashText } from '../components/HashText.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
 import { StatePipeline } from '../components/StatePipeline.jsx';
@@ -37,6 +38,22 @@ test('HUD components render cleanly with expected labels and states', () => {
   const pHtml = renderToStaticMarkup(<StatePipeline currentState="MERKLE_ANCHORED" />);
   expect(pHtml).toContain('MERKLE_ANCHORED');
   expect(pHtml).toContain('AUDIT_DONE');
+
+  const fHtml = renderToStaticMarkup(
+    <FairnessCharts
+      activeVersion={1}
+      fairness={{
+        versions: {
+          '1': { theta: { '-1': { min: 27.9, max: 28.28, spread: 0.38 }, '0': { min: 45.1, max: 45.49, spread: 0.39 }, '1': { min: 66.2, max: 66.61, spread: 0.41 } } },
+          '2': { theta: { '-1': { min: 28.0, max: 28.42, spread: 0.42 }, '0': { min: 45.05, max: 45.47, spread: 0.42 }, '1': { min: 66.1, max: 66.54, spread: 0.44 } } },
+        },
+        setter_exposure: { '1': [{ setter: 1, max_in_any_paper: 5 }], '2': [{ setter: 21, max_in_any_paper: 6 }] },
+      }}
+    />,
+  );
+  expect(fHtml).toContain('IRT Difficulty Balance');
+  expect(fHtml).toContain('Max Spread: 0.44');
+  expect(fHtml).toContain('Setter Exposure (v1)');
 
   const hHtml = renderToStaticMarkup(<HashText value="0123456789abcdef0123456789abcdef" />);
   expect(hHtml).toContain('01234567');

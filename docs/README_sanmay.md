@@ -20,6 +20,7 @@
 
 - `NavShell.jsx`: Persistent ASTRA top bar, pure-CSS starfield/nebula stage, mock/live indicator toggle.
 - `StatePipeline.jsx`: 8-stage ceremony lifecycle stepper (`INIT` → `AUDIT_DONE`) on `/hq`.
+- `FairnessCharts.jsx`: Lazy-loaded Recharts IRT difficulty & setter-exposure charts with v1/v2 toggle and ≤ 0.50 spread table.
 - `GlassCard.jsx`: Translucent cosmic glass panel (`rgba(15,23,42,0.72)`) with hairline cyan/indigo borders and optional hover lift.
 - `StatusBadge.jsx`: Semantic state/verdict/tier pills with optional live dot pulse.
 - `QuorumMeter.jsx`: 0–3 pip meter with `2/3 → 3/3` unlock glow animation.
@@ -49,6 +50,7 @@
 - **Tests:** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (4/4) and `src/services/ui.test.jsx` (2/2) passed (covering all 10 forensic preset IDs, `AuditVerifyResponse` boolean `checkpoints_ok`, v2 switch, soft reset, P2 timelock, snapshot JSON, error codes, and React SSR rendering of all 4 pages & HUD components).
 - **Production Build:** `npm run build` (`vite build`) — builds cleanly with PWA v2.0.0 (`dist/sw.js`, `dist/manifest.webmanifest`).
 - **Contract Cross-Check:** Verified all endpoints and JSON shapes against `shared/schemas.py`, `origin/zaahid` routers, and `origin/prince` routers (`clean`, `altered`, `collusion_2`, `fabricated` presets; boolean `checkpoints_ok`).
+- **C1 Compatibility Check:** Verified against Bhavaneeth's `origin/bhavaneeth` `src/lib/*` (`signedFetch`, `offlineStore`, `qrScan`, `webcrypto`); fixed `#trustee-qr-reader` DOM mount timing in `TrusteePortal.jsx` prior to `startScan()`.
 - **Ownership Check:** Every modified/added file belongs strictly to Sanmay (`CONTRACT.md` §3); zero edits to Bhavaneeth's, Zaahid's, Prince's, or `shared/` files.
 
 ## Honest Limits (per `shared/CONTRACT.md` §10)
