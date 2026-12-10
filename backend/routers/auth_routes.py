@@ -1,9 +1,16 @@
-"""Router: POST /auth/login. Declare paths WITHOUT /api; main.py adds the prefix.
+"""Authentication routes for GHOST PAPER."""
 
-C0 STUB. Owner: Zaahid. Only Zaahid edits this file (shared/CONTRACT.md §3).
-Signatures follow shared/CONTRACT.md §7. Replace the bodies; keep the names.
-"""
+from __future__ import annotations
 
 from fastapi import APIRouter
 
+from backend import auth
+from shared.schemas import LoginRequest, LoginResponse
+
 router = APIRouter()
+
+
+@router.post("/auth/login", response_model=LoginResponse)
+def login(body: LoginRequest) -> dict:
+    """Authenticate admin or analyst and return bearer token."""
+    return auth.authenticate_user(body.username, body.password)
