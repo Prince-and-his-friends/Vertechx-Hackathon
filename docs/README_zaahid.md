@@ -1,7 +1,7 @@
 # GHOST PAPER — Zaahid Backend Module Documentation
 
-> **Time-lock status (`TIMELOCK=off`):**
-> Release is a policy gate on the server clock, not time-lock encryption; any 3 trustees could open early. Production adds a drand time-lock.
+> **Time-lock status (`TIMELOCK=off` by default; P2 `TIMELOCK=on` now implemented & verified behind flag):**
+> When `TIMELOCK=off` (default), release is a policy gate on the server clock; any 3 trustees could open early, and production/P2 adds a drand time-lock. When started with `TIMELOCK=on` (and `tools/tlock` dependencies installed via `npm ci`), secret `T` is time-locked to drand quicknet round `R0` via `tlock-js@0.9.0` + `drand-client@1.4.2`, with live relay polling and explicit BLS-checked `POST /api/beacon` fallback.
 
 ---
 
@@ -9,6 +9,7 @@
 
 - **Step A (C1 target):** Implemented `backend/crypto_core.py`, `backend/gen_vectors.py`, generated `shared/test_vectors.json`, and added Step A unit tests in `backend/tests/test_crypto_release.py`. Cross-checked HKDF, AES-256-GCM, Ed25519, Merkle proof, and signed-request vectors against Node 24 WebCrypto.
 - **Step B & Step C (C2/C3 targets) + C0/C1/C3 fixes + Hardening:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (`verify_bearer(token)` for P's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` with P's `test_papers_forensics.py`. Resolved B's C1 `CROSS-TEAM REQUEST` (`T0_DELAY_S=2` race): when `TIMELOCK=off`, `setup_ceremony.run` sets `t0 = now + T0_DELAY_S` after heavy setup IO right before entering `MERKLE_ANCHORED`, and `test_crypto_release.py` uses a deterministic test clock. Fixed server-restart recovery while `QUORUM_ARMED` in `release_routes.py`, added boundary + multi-threaded SQLite WAL concurrency tests, and added `MAX_BANK_ATTEMPTS=8` retry on `generate_bank` distinctness `ValueError` (converting exhausted retries to `ConstraintFailedError` / `500 CONSTRAINT_FAILED`) per B's C3 request.
+- **Step D / P2 (`TIMELOCK=on` drand quicknet time-lock):** After C3 Check #14 passed 6/6 on physical phones and Zaahid authorized `start time lock`, implemented `tools/tlock/` (`package.json`, `package-lock.json`, live-pinned `chain_info.json`, `tlock.mjs`) pinned to `tlock-js@0.9.0` + `drand-client@1.4.2` for drand quicknet (`52db9ba7...`, period `3s`, genesis `1692803367`, scheme `bls-unchained-g1-rfc9380`). Wired `backend/timelock.py` (`encrypt`, `decrypt`, `verify_beacon`, `fetch_beacon`, `chain_info`) and `backend/routers/release_routes.py` (`maybe_release()` `R0` beacon auto-fetch + `anchors.beacon` persistence across soft reset, `POST /api/timelock/demo`, `GET /api/timelock/demo/{id}`, and BLS-verified `POST /api/beacon` rejecting forged/wrong-round beacons with `422 BAD_BEACON`). Added unit + integration tests in `backend/tests/test_crypto_release.py` and verified live against quicknet on both `zaahid` and integrated `origin/backup` (`d8a74c0`).
 
 ---
 
@@ -22,10 +23,11 @@
 | `backend/database.py` | SQLite WAL (`busy_timeout=5000`), single `threading.RLock` serialized writer `write()`, read connection `get_conn()`, `get_meta`/`set_meta`, and all 15 tables from `shared/CONTRACT.md` §8 |
 | `backend/session_state.py` | RAM-only storage for `S`, `A`, `T` (`bytearray` with best-effort zeroing), pending quorum shares, v2 switch votes, opened archive dict, and 120 s one-time challenge nonces |
 | `backend/auth.py` | `scrypt` ($n=2^{14}, r=8, p=1$) password hashing for `admin`/`analyst`, 8 h HMAC-SHA256 bearer tokens, and `X-Ghost-Id` / `X-Ghost-Nonce` / `X-Ghost-Sig` Ed25519 request verification |
-| `backend/timelock.py` | `TIMELOCK` feature flag and P2 drand quicknet subprocess bridge (`tools/tlock/tlock.mjs`) |
+| `backend/timelock.py` | `TIMELOCK` feature flag and P2 drand quicknet subprocess bridge (`tools/tlock/tlock.mjs`, `verify_beacon`, `fetch_beacon`, `encrypt`, `decrypt`) |
+| `tools/tlock/` | P2 Node 20+ CLI bridge (`package.json`, `package-lock.json`, live-pinned `chain_info.json`, `tlock.mjs`) using `tlock-js@0.9.0` + `drand-client@1.4.2` |
 | `backend/setup_ceremony.py` | Full epoch setup pipeline (`run(epoch, timelock)`): AuditKey init, paper generation/fairness report, center auth keys, 1,000 paper encryptions, Merkle anchor, sealed archive, forensic presets (pre-wipe), Shamir 3-of-5 cards + QR PNGs, and best-effort secret wipe |
 | `backend/routers/auth_routes.py` | `POST /auth/login` |
-| `backend/routers/release_routes.py` | `GET /challenge`, `GET /status`, `GET /centers/{c}/sync`, `POST /quorum/{epoch}/shares`, `POST /compromise`, `GET /release/{epoch}/{c}`, `GET /release/{epoch}/{c}/codes`, `POST /receipts`, `POST /archive/close`, plus P2 endpoints (404 when `TIMELOCK=off`) |
+| `backend/routers/release_routes.py` | `GET /challenge`, `GET /status`, `GET /centers/{c}/sync`, `POST /quorum/{epoch}/shares`, `POST /compromise`, `GET /release/{epoch}/{c}`, `GET /release/{epoch}/{c}/codes`, `POST /receipts`, `POST /archive/close`, plus P2 `POST /timelock/demo`, `GET /timelock/demo/{id}`, `POST /beacon` (404 when `TIMELOCK=off`) |
 | `backend/routers/admin_routes.py` | `POST /admin/reset?mode=soft\|hard`, `POST /admin/close-exam`, `POST /admin/audit-done`, `POST /admin/anchor-ref` |
 | `backend/tests/test_crypto_release.py` | Unit + FastAPI integration tests (with mocked Prince modules until C0/Prince branch merges) |
 
@@ -62,11 +64,13 @@
 ## Environment Variables & Dependencies
 
 - **Python dependencies added locally:** `cryptography==51.0.1`, `qrcode[pil]==8.2` (on top of pre-installed `fastapi`, `pydantic`, `uvicorn`, `httpx`, `pytest`, `pillow`).
+- **Node dependencies (P2 `tools/tlock/`):** `tlock-js@0.9.0`, `drand-client@1.4.2` — run `cd tools/tlock && npm ci` once before enabling `TIMELOCK=on`.
 - **Environment variables:**
   - `GHOST_DB` (default `artifacts/ghost.db`)
   - `ARTIFACTS_DIR` (default `artifacts`)
-  - `TIMELOCK` (default `off`)
+  - `TIMELOCK` (default `off`; set `on` for live drand quicknet encryption + `R0` beacon gating)
   - `T0_DELAY_S` (default `180`)
+  - `TIMELOCK_DEMO_DELAY_S` (default `60`, lock horizon for `POST /api/timelock/demo`)
   - `ADMIN_PASSWORD` / `ANALYST_PASSWORD` (if unset on first run, random passwords are generated and printed once to stdout)
 
 ---
@@ -88,14 +92,15 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 ```powershell
 python -m pytest -v -s
 ```
-- **Result (Zaahid branch):** `20 passed` (`18/18` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, concurrent WAL writes, Check 13 wrong AuthKey / old-epoch card rejection after hard reset, and auto-generated default password seeding + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
-- **C3 integration verification (`origin/backup` `8a93fa0`, detached worktree):**
-  - `pytest`: **`32 passed in 18.61s`** (`18` Zaahid + `12` Prince + `2` Scaffold).
+- **Result (Zaahid branch):** `22 passed in 14.34s` (`20/20` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, concurrent WAL writes, Check 13 wrong AuthKey / old-epoch card rejection after hard reset, auto-generated default password seeding, `tools/tlock` offline BLS verification/forged-beacon rejection, and `TIMELOCK=on` setup/ceremony/beacon-gated release/demo tests + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
+- **Live drand quicknet verification (on `zaahid`):**
+  - `node tools/tlock/tlock.mjs info --live` matched `chain_info.json` (`52db9ba7...`, period `3s`, genesis `1692803367`, `bls-unchained-g1-rfc9380`); round-trip `encrypt` -> early `fetch-beacon` (`relay_has_beacon: false`) -> live `fetch-beacon` -> forged sig exit `2` (`BAD_BEACON`) -> wrong-round sig exit `2` (`BAD_BEACON`) -> real `decrypt` match passed.
+  - FastAPI `TestClient` with `TIMELOCK=on` & `TIMELOCK_DEMO_DELAY_S=6`: `POST /api/timelock/demo` -> immediate `GET` (`locked`, `relay_has_beacon: false`) -> wait `7s` -> `GET` (`open`, `relay_has_beacon: true`, `text: "LIVE-DRAND-OK"`).
+- **P2 integration verification (`origin/backup` `d8a74c0` + `zaahid` P2 files, detached worktree):**
+  - `pytest`: **`37 passed in 29.79s`** (`20` Zaahid + `12` Prince + `5` Scaffold).
   - `python -m backend.verify_all`: **`PASS 12 / FAIL 0 / NOT VERIFIED 2`** (`Check #7 TIMELOCK=off: policy gate`, `Check #14 manual real-phone checklist`).
-  - `node frontend/scripts/check_vectors.mjs`: **`PASS 14 / FAIL 0`** against `shared/test_vectors.json`.
-  - `cd frontend && npm test`: **`17 passed`** (`4` test files: `api.test.js`, `webcrypto.test.js`, `centerPwa.test.jsx`, `ui.test.jsx`).
-  - `cd frontend && npm run build`: **built in 304ms** (`vite v8.4.2`, PWA v2.0.0, 23 precache entries).
-  - Zero-mock backend E2E lifecycle via `backend.main:app`: **`ZERO_MOCK_E2E_INTEGRATION_OK`** (`hard reset` in **`4.084s`** with Prince's real 3,000-question bank & 1,000 IRT-balanced papers).
+  - `cd frontend && npm test`: **`21 passed`** (`4` test files: `api.test.js`, `webcrypto.test.js`, `centerPwa.test.jsx`, `ui.test.jsx`); `npm run build`: **built in 334ms** (PWA v2.0.0, 23 precache entries).
+  - Zero-mock `TIMELOCK=on` E2E (`backend.main:app` + real 3,000-question/1,000-paper setup + live drand quicknet round `R0`): **`ZERO_MOCK_TIMELOCK_ON_E2E_OK center=401 questions=90`**.
 
 ---
 
@@ -113,4 +118,4 @@ python -m pytest -v -s
 
 - Merged `origin/main` (`0794e87`, C0 scaffold) into `zaahid`. All 13 changed files are strictly within Zaahid's ownership list in `shared/CONTRACT.md` §3.
 - Routers directly import and validate against `shared/schemas.py` (`LoginRequest/Response`, `ShareRequest/Response`, `CompromiseRequest/Response`, `ReceiptsRequest/Response`, `AnchorRefRequest/Response`, `StatusResponse`, `SyncResponse`, `ReleaseResponse`, `CodesResponse`, `ResetResponse`, `CloseExamResponse`, `AuditDoneResponse`, `ChallengeResponse`, `ArchiveCloseResponse`, `TimelockDemo*`, `Beacon*`) and `database.get_setting` reads `backend/config.settings()`.
-- Next integration steps: push `origin/zaahid` so Bhavaneeth can run C1 (`check_vectors.mjs`) and C2 integration with Prince's real `paper_engine` / `merkle_ledger` / `audit_logger` / `forensics` modules.
+- Next integration steps: push `origin/zaahid` so Bhavaneeth can run `cd tools/tlock && npm ci` and pull P2 (`TIMELOCK=on` drand quicknet bridge + endpoints) into `backup`, then run a final real-phone test with `TIMELOCK=on` before deciding whether to flip the default stage command to `TIMELOCK=on` or keep `TIMELOCK=off` for C4 freeze.
