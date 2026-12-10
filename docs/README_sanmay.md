@@ -37,7 +37,7 @@
 - Bearer token stored in `sessionStorage`; trustee calls routed through `signedFetch` (`src/lib/signedFetch.js`).
 - Hard reset (`POST /api/admin/reset?mode=hard`) uses a 120 s timeout; default requests use 15 s.
 - **Temporary Mock Mode:** Enabled via `VITE_USE_MOCKS=1` or the top-bar `MOCK DATA ON` / `LIVE API` toggle while backend endpoints are being merged. Clearly badged in the UI.
-- **Snapshot Fallback (P2):** `/hq` includes "Load pre-computed snapshot" reading `frontend/public/snapshot/hq.json` and displaying a `SNAPSHOT (not live)` banner.
+- **Snapshot Fallback (P2):** `/hq`, `/forensics`, and `/audit` include "Load pre-computed snapshot" reading `frontend/public/snapshot/{hq,forensics,audit}.json` and displaying a `SNAPSHOT (not live)` banner.
 
 ## Styling & Motion (`frontend/src/styles/`)
 

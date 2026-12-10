@@ -1,0 +1,42 @@
+{
+  "status": {
+    "epoch": 7,
+    "state": "RELEASE_OPEN",
+    "active_version": 1,
+    "timelock": false,
+    "t0": 1796880000,
+    "r0": 14892110,
+    "server_time": 1796880120,
+    "threshold": 3,
+    "quorum": { "release": 3, "archive": 3, "switch": 0 },
+    "tokens_ready": true,
+    "archive_open": true,
+    "tamper": "off"
+  },
+  "report": {
+    "merkle": {
+      "ok": true,
+      "root": "a9c4f21d08e73b64a1209c8e5f1d44b3e7c90a12d45f67890123456789abcdef"
+    },
+    "summary": { "leaked": 30, "exact": 22, "altered": 6, "unmatched": 2 },
+    "matches": [
+      { "leak_pos": 1, "q_id": 108, "score": 1.0, "kind": "exact", "observed_perm": 14 },
+      { "leak_pos": 2, "q_id": 419, "score": 1.0, "kind": "exact", "observed_perm": 9 },
+      { "leak_pos": 3, "q_id": 902, "score": 0.87, "kind": "altered", "observed_perm": 21 }
+    ],
+    "candidates": [
+      { "center": 7, "version": 1, "s_q": 14.0, "o": 6.4, "score": 20.4, "matched": 15 },
+      { "center": 123, "version": 1, "s_q": 11.0, "o": 5.0, "score": 16.0, "matched": 11 }
+    ],
+    "cover": [
+      { "center": 7, "version": 1, "questions": [108, 204, 319, 440], "s_q": 14.0, "o": 6.4 },
+      { "center": 123, "version": 1, "questions": [208, 304, 419, 540], "s_q": 11.0, "o": 5.0 }
+    ],
+    "verdict": "MIXED_SOURCES",
+    "tier": "HIGH",
+    "gap": 9.8,
+    "setter_flag": { "raised": false, "setter": null },
+    "notes": ["Set cover requires 2 paper copies to explain matched items."],
+    "disclaimer": "A result names a paper copy, never a guilty person."
+  }
+}

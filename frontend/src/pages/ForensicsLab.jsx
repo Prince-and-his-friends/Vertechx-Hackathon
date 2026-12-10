@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertOctagon,
+  Camera,
   CheckCircle2,
   FileSearch,
   Lock,
@@ -35,6 +36,7 @@ export default function ForensicsLab() {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [snapshotMode, setSnapshotMode] = useState(false);
   const [authSession, setAuthSession] = useState(() => getAuthSession());
 
   const hasAnalyst =
@@ -112,34 +114,84 @@ export default function ForensicsLab() {
     }
   };
 
+  const handleLoadSnapshot = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/snapshot/forensics.json');
+      if (!res.ok) throw new Error('Snapshot JSON not found at /snapshot/forensics.json');
+      const snap = await res.json();
+      setStatus(snap.status);
+      setReport(snap.report);
+      setSnapshotMode(true);
+    } catch (err) {
+      setError({ code: 'SNAPSHOT_ERROR', message: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const primaryPresets = presets.filter((p) => PRIMARY_PRESET_IDS.includes(p.id));
   const extraPresets = presets.filter((p) => !PRIMARY_PRESET_IDS.includes(p.id));
 
   return (
     <NavShell
       rightMeta={
-        status && (
-          <div className="row-wrap">
-            <StatusBadge label={`Epoch ${status.epoch}`} tone="cyan" />
-            <StatusBadge
-              label={status.archive_open ? 'Archive Open' : 'Archive Sealed'}
-              tone={status.archive_open ? 'green' : 'amber'}
-            />
-            {status.tamper && status.tamper !== 'off' && (
-              <StatusBadge label={`Tamper: ${status.tamper}`} tone="red" pulse />
-            )}
-          </div>
-        )
+        <div className="row-wrap">
+          {snapshotMode && <StatusBadge label="SNAPSHOT (not live)" tone="amber" />}
+          {status && (
+            <>
+              <StatusBadge label={`Epoch ${status.epoch}`} tone="cyan" />
+              <StatusBadge
+                label={status.archive_open ? 'Archive Open' : 'Archive Sealed'}
+                tone={status.archive_open ? 'green' : 'amber'}
+              />
+              {status.tamper && status.tamper !== 'off' && (
+                <StatusBadge label={`Tamper: ${status.tamper}`} tone="red" pulse />
+              )}
+            </>
+          )}
+        </div>
       }
     >
       <div className="stack-lg">
+        {snapshotMode && (
+          <div className="banner banner-warn">
+            <div>
+              <strong>SNAPSHOT (not live):</strong> Displaying static pre-computed forensic data from{' '}
+              <code>/snapshot/forensics.json</code>.
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setSnapshotMode(false);
+                setReport(null);
+                loadData();
+              }}
+            >
+              Exit snapshot
+            </button>
+          </div>
+        )}
+
         {/* Mandatory visible disclaimer */}
-        <div className="disclaimer-strip">
-          <ShieldAlert size={18} style={{ flexShrink: 0 }} />
-          <span>
-            <strong>Attribution Principle:</strong> A result names a paper copy, never a guilty
-            person.
-          </span>
+        <div className="disclaimer-strip" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="row-wrap">
+            <ShieldAlert size={18} style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Attribution Principle:</strong> A result names a paper copy, never a guilty
+              person.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={busy}
+            onClick={handleLoadSnapshot}
+          >
+            <Camera size={14} /> Load pre-computed snapshot
+          </button>
         </div>
 
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
