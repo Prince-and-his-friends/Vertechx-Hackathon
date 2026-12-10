@@ -47,7 +47,7 @@
 
 ## Verification & Checks
 
-- **Tests (sanmay branch):** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (4/4) and `src/services/ui.test.jsx` (2/2) passed (6/6 total).
+- **Tests (sanmay branch):** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (5/5) and `src/services/ui.test.jsx` (2/2) passed (7/7 total).
 - **Integrated Test Run (`origin/bhavaneeth` `b393e2d` + `sanmay` `182d4b3` in detached worktree):**
   - Merge: zero conflicts (`ort` merge across all 25 Sanmay files).
   - `node scripts/check_vectors.mjs`: **PASS 14 / FAIL 0**.

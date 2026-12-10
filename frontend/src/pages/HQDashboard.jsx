@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -114,15 +115,24 @@ export default function HQDashboard() {
     };
   }, [refreshStatus, loadStaticData]);
 
-  // Poll GET /api/status every 2s only while tab is visible
+  // Poll GET /api/status every 2s only while tab is visible, and refresh immediately on return
   useEffect(() => {
     if (snapshotMode) return undefined;
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        refreshStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') {
         refreshStatus();
       }
     }, 2000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [refreshStatus, snapshotMode]);
 
   const statusEpoch = status?.epoch;
@@ -451,8 +461,9 @@ export default function HQDashboard() {
                 <button
                   type="button"
                   className="btn"
-                  disabled={!isAdmin || Boolean(actionBusy)}
+                  disabled={!isAdmin || Boolean(actionBusy) || status?.state === 'INIT'}
                   onClick={handleSoftReset}
+                  title={status?.state === 'INIT' ? 'Run Hard Reset first' : 'Reset approvals and keep T0'}
                 >
                   <RotateCcw size={15} />
                   {actionBusy === 'soft-reset' ? 'Resetting…' : 'Soft reset'}
@@ -508,16 +519,18 @@ export default function HQDashboard() {
                 <button
                   type="button"
                   className="btn btn-amber"
-                  disabled={!isAdmin || Boolean(actionBusy)}
+                  disabled={!isAdmin || Boolean(actionBusy) || status?.state !== 'RELEASE_OPEN'}
                   onClick={handleCloseExam}
+                  title={status?.state !== 'RELEASE_OPEN' ? 'Available once release is open' : 'Close exam and lock audit chain head'}
                 >
                   <Lock size={15} /> Close exam
                 </button>
                 <button
                   type="button"
                   className="btn btn-success"
-                  disabled={!isAdmin || Boolean(actionBusy)}
+                  disabled={!isAdmin || Boolean(actionBusy) || status?.state !== 'EXAM_CLOSED'}
                   onClick={handleAuditDone}
+                  title={status?.state !== 'EXAM_CLOSED' ? 'Available after exam is closed' : 'Finalize audit'}
                 >
                   <CheckCircle2 size={15} /> Mark audit done
                 </button>
@@ -587,6 +600,24 @@ export default function HQDashboard() {
           icon={QrCode}
           actions={
             <div className="row-wrap">
+              {[
+                { id: 401, label: '401 (Offline)' },
+                { id: 1, label: '1 (Online)' },
+                { id: 7, label: '7' },
+                { id: 123, label: '123' },
+              ].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`btn btn-sm ${centerId === preset.id ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setCenterId(preset.id);
+                    if (isAdmin && status?.tokens_ready) handleFetchCodes(preset.id);
+                  }}
+                >
+                  C{preset.label}
+                </button>
+              ))}
               <label htmlFor="center-select" className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 Center #
               </label>
@@ -596,7 +627,7 @@ export default function HQDashboard() {
                 min={1}
                 max={500}
                 className="input font-mono"
-                style={{ width: 92, padding: '6px 10px' }}
+                style={{ width: 84, padding: '6px 10px' }}
                 value={centerId}
                 onChange={(e) => setCenterId(Number(e.target.value) || 401)}
               />
@@ -608,6 +639,9 @@ export default function HQDashboard() {
               >
                 {actionBusy === 'codes' ? 'Loading…' : 'Fetch Codes'}
               </button>
+              <Link to={`/center/${centerId}`} className="btn btn-sm btn-ghost">
+                Open /center/{centerId} →
+              </Link>
             </div>
           }
         >

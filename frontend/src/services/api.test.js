@@ -201,3 +201,25 @@ test('health, soft reset preserves t0, P2 timelock demo, and snapshot JSON match
   expect(snap.codes.chars).toBe(155);
   expect(snap.codes.voice_chars).toBe(36);
 });
+
+test('auth session storage clears expired tokens and supports logout', () => {
+  api.clearAuthSession();
+  expect(api.getAuthSession().token).toBe(null);
+
+  api.setAuthSession({
+    token: 'expired-tok',
+    role: 'admin',
+    expires: Math.floor(Date.now() / 1000) - 60,
+  });
+  expect(api.getAuthSession().token).toBe(null);
+
+  api.setAuthSession({
+    token: 'live-tok',
+    role: 'analyst',
+    expires: Math.floor(Date.now() / 1000) + 3600,
+  });
+  expect(api.getAuthSession()).toMatchObject({ token: 'live-tok', role: 'analyst' });
+
+  api.clearAuthSession();
+  expect(api.getAuthSession().token).toBe(null);
+});

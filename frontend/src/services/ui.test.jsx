@@ -2,13 +2,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, test } from 'vitest';
 import App from '../App.jsx';
+import { AuthGate } from '../components/AuthGate.jsx';
 import { ByteMeter } from '../components/ByteMeter.jsx';
 import { Countdown } from '../components/Countdown.jsx';
 import { ErrorBanner } from '../components/ErrorBanner.jsx';
 import FairnessCharts from '../components/FairnessCharts.jsx';
+import { GlassCard } from '../components/GlassCard.jsx';
 import { HashText } from '../components/HashText.jsx';
+import { Modal } from '../components/Modal.jsx';
+import { NavShell } from '../components/NavShell.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
+import { Skeleton } from '../components/Skeleton.jsx';
 import { StatePipeline } from '../components/StatePipeline.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
 import AuditMerkleView from '../pages/AuditMerkleView.jsx';
 import ForensicsLab from '../pages/ForensicsLab.jsx';
 import HQDashboard from '../pages/HQDashboard.jsx';
@@ -73,6 +79,43 @@ test('HUD components render cleanly with expected labels and states', () => {
   );
   expect(tamperHtml).toContain('tamper-alert-shell');
   expect(tamperHtml).toContain('Center 7 v1');
+
+  const badShareHtml = renderToStaticMarkup(<ErrorBanner error={new ApiError('BAD_SHARE', 'Bad')} />);
+  expect(badShareHtml).toContain('all pending shares were cleared');
+
+  const dupHtml = renderToStaticMarkup(<ErrorBanner error={new ApiError('DUPLICATE', 'Dup')} />);
+  expect(dupHtml).toContain('already submitted a share');
+
+  const archHtml = renderToStaticMarkup(<ErrorBanner error={new ApiError('ARCHIVE_CLOSED', 'Closed')} />);
+  expect(archHtml).toContain('3 of 5 archive shares');
+
+  const wrongStateHtml = renderToStaticMarkup(
+    <ErrorBanner error={new ApiError('WRONG_STATE', 'Locked', { state: 'RELEASE_OPEN' })} />,
+  );
+  expect(wrongStateHtml).toContain('RELEASE_OPEN');
+
+  const authGateHtml = renderToStaticMarkup(<AuthGate requiredRole="admin" />);
+  expect(authGateHtml).toContain('Admin Authentication');
+
+  const modalHtml = renderToStaticMarkup(
+    <Modal open title="Confirm Reset" onClose={() => {}}>
+      <p>Reset check</p>
+    </Modal>,
+  );
+  expect(modalHtml).toContain('Confirm Reset');
+  expect(modalHtml).toContain('Reset check');
+
+  const shellHtml = renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/hq']}>
+      <NavShell rightMeta={<StatusBadge label="LIVE" tone="green" pulse />}>
+        <GlassCard title="Card">
+          <Skeleton lines={2} />
+        </GlassCard>
+      </NavShell>
+    </MemoryRouter>,
+  );
+  expect(shellHtml).toContain('GHOST PAPER');
+  expect(shellHtml).toContain('VertechX 14');
 });
 
 test('All four Sanmay pages and App router render without runtime errors', () => {
