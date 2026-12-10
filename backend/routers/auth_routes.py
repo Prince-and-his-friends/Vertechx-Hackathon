@@ -11,8 +11,6 @@ router = APIRouter()
 
 
 def _client_ip(request: Request) -> str:
-    # Behind the Cloudflare tunnel every request arrives from cloudflared on localhost;
-    # Cloudflare sets CF-Connecting-IP to the real client (and overwrites spoofed values).
     cf = request.headers.get("cf-connecting-ip", "").strip()
     if cf:
         return cf[:64]

@@ -216,6 +216,7 @@ def ghost_env(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_routes, "forensics", fo)
 
     ss.reset_all(clear_challenges=True)
+    auth.clear_login_throttle()
 
     with TestClient(backend_main.app) as client:
         yield {
@@ -224,8 +225,10 @@ def ghost_env(tmp_path, monkeypatch):
             "artifacts_dir": artifacts_dir,
             "monkeypatch": monkeypatch,
             "paper_engine": pe,
+            "forensics": fo,
         }
     ss.reset_all(clear_challenges=True)
+    auth.clear_login_throttle()
 
 
 def _login(client: TestClient, username: str, password: str) -> dict:
@@ -1443,6 +1446,95 @@ def test_timelock_on_ceremony_beacon_release_and_demo(ghost_env):
     rr._BEACON_CACHE.clear()
     rr._BEACON_NEG_TS.clear()
 
+
+def test_hard_reset_clears_tamper_state_and_anchor_ref_url_validation(ghost_env):
+    client = ghost_env["client"]
+    monkeypatch = ghost_env["monkeypatch"]
+    fo = ghost_env["forensics"]
+
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    # Simulate tamper left active before hard reset -> setup_ceremony must clear it.
+    reset_calls = []
+    tamper_state = {"mode": "ciphertext"}
+    monkeypatch.setattr(fo, "tamper_mode", lambda: tamper_state["mode"])
+
+    def _spy_reset(conn):
+        reset_calls.append(conn is not None)
+        tamper_state["mode"] = "off"
+
+    monkeypatch.setattr(fo, "reset_results", _spy_reset)
+
+    hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert hard.status_code == 200
+    assert reset_calls == [True]
+    assert client.get("/api/status").json()["tamper"] == "off"
+
+    # anchor-ref rejects non-http(s) / malformed schemes (blocks stored javascript:/data: links).
+    for bad_url in (
+        "javascript:alert(1)",
+        "data:text/html,<script>1</script>",
+        "ftp://gist.github.com/u/1",
+        "https://",
+        "gist.github.com/u/1",
+    ):
+        bad_res = client.post("/api/admin/anchor-ref", json={"url": bad_url}, headers=adm_hdr)
+        assert bad_res.status_code == 422, f"Expected 422 for {bad_url!r}, got {bad_res.status_code}"
+        assert bad_res.json()["detail"]["error"] == "BAD_INPUT"
+
+    ok_res = client.post(
+        "/api/admin/anchor-ref",
+        json={"url": "  https://gist.github.com/zaahid/anchor_1  "},
+        headers=adm_hdr,
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json() == {"external_ref": "https://gist.github.com/zaahid/anchor_1"}
+
+
+def test_login_rate_limiting_and_nonexistent_user_timing_safety(ghost_env):
+    client = ghost_env["client"]
+    auth.clear_login_throttle()
+
+    # Nonexistent username runs dummy scrypt verification and fails with 401.
+    unknown = client.post(
+        "/api/auth/login",
+        json={"username": "nonexistent_user", "password": "pw"},
+        headers={"CF-Connecting-IP": "10.0.0.99"},
+    )
+    assert unknown.status_code == 401
+    assert unknown.json()["detail"]["error"] == "NOT_AUTHENTICATED"
+
+    # 5 consecutive failures for (10.0.0.1, admin) trigger 429 RATE_LIMITED on the 6th attempt.
+    ip1_hdr = {"CF-Connecting-IP": "10.0.0.1"}
+    for _ in range(auth.LOGIN_MAX_FAILS):
+        fail = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "wrong-pw"},
+            headers=ip1_hdr,
+        )
+        assert fail.status_code == 401
+
+    locked = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "admin-secret-pw"},
+        headers=ip1_hdr,
+    )
+    assert locked.status_code == 429
+    assert locked.json()["detail"]["error"] == "RATE_LIMITED"
+    assert int(locked.headers["Retry-After"]) >= 1
+
+    # Different client IP is not locked out and valid login clears its own key.
+    ip2_ok = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "admin-secret-pw"},
+        headers={"CF-Connecting-IP": "10.0.0.2"},
+    )
+    assert ip2_ok.status_code == 200
+    assert ip2_ok.json()["role"] == "admin"
+
+    auth.clear_login_throttle()
+
     admin = _login(client, "admin", "admin-secret-pw")
     adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
 
@@ -1597,3 +1689,92 @@ def test_timelock_on_ceremony_beacon_release_and_demo(ghost_env):
     rr._DEMO_ITEMS.clear()
     rr._BEACON_CACHE.clear()
     rr._BEACON_NEG_TS.clear()
+
+
+def test_hard_reset_clears_tamper_state_and_anchor_ref_url_validation(ghost_env):
+    client = ghost_env["client"]
+    monkeypatch = ghost_env["monkeypatch"]
+    fo = ghost_env["forensics"]
+
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    # Simulate tamper left active before hard reset -> setup_ceremony must clear it.
+    reset_calls = []
+    tamper_state = {"mode": "ciphertext"}
+    monkeypatch.setattr(fo, "tamper_mode", lambda: tamper_state["mode"])
+
+    def _spy_reset(conn):
+        reset_calls.append(conn is not None)
+        tamper_state["mode"] = "off"
+
+    monkeypatch.setattr(fo, "reset_results", _spy_reset)
+
+    hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert hard.status_code == 200
+    assert reset_calls == [True]
+    assert client.get("/api/status").json()["tamper"] == "off"
+
+    # anchor-ref rejects non-http(s) / malformed schemes (blocks stored javascript:/data: links).
+    for bad_url in (
+        "javascript:alert(1)",
+        "data:text/html,<script>1</script>",
+        "ftp://gist.github.com/u/1",
+        "https://",
+        "gist.github.com/u/1",
+    ):
+        bad_res = client.post("/api/admin/anchor-ref", json={"url": bad_url}, headers=adm_hdr)
+        assert bad_res.status_code == 422, f"Expected 422 for {bad_url!r}, got {bad_res.status_code}"
+        assert bad_res.json()["detail"]["error"] == "BAD_INPUT"
+
+    ok_res = client.post(
+        "/api/admin/anchor-ref",
+        json={"url": "  https://gist.github.com/zaahid/anchor_1  "},
+        headers=adm_hdr,
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json() == {"external_ref": "https://gist.github.com/zaahid/anchor_1"}
+
+
+def test_login_rate_limiting_and_nonexistent_user_timing_safety(ghost_env):
+    client = ghost_env["client"]
+    auth.clear_login_throttle()
+
+    # Nonexistent username runs dummy scrypt verification and fails with 401.
+    unknown = client.post(
+        "/api/auth/login",
+        json={"username": "nonexistent_user", "password": "pw"},
+        headers={"CF-Connecting-IP": "10.0.0.99"},
+    )
+    assert unknown.status_code == 401
+    assert unknown.json()["detail"]["error"] == "NOT_AUTHENTICATED"
+
+    # 5 consecutive failures for (10.0.0.1, admin) trigger 429 RATE_LIMITED on the 6th attempt.
+    ip1_hdr = {"CF-Connecting-IP": "10.0.0.1"}
+    for _ in range(auth.LOGIN_MAX_FAILS):
+        fail = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "wrong-pw"},
+            headers=ip1_hdr,
+        )
+        assert fail.status_code == 401
+
+    locked = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "admin-secret-pw"},
+        headers=ip1_hdr,
+    )
+    assert locked.status_code == 429
+    assert locked.json()["detail"]["error"] == "RATE_LIMITED"
+    assert int(locked.headers["Retry-After"]) >= 1
+
+    # Different client IP is not locked out and valid login clears its own key.
+    ip2_ok = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "admin-secret-pw"},
+        headers={"CF-Connecting-IP": "10.0.0.2"},
+    )
+    assert ip2_ok.status_code == 200
+    assert ip2_ok.json()["role"] == "admin"
+
+    auth.clear_login_throttle()

@@ -104,7 +104,9 @@ def run(
 
     try:
         with db.write() as conn:
-            # Clear operational rows from prior epochs.
+            # Clear prior tamper demo state and operational rows from prior epochs.
+            if forensics is not None and hasattr(forensics, "reset_results"):
+                forensics.reset_results(conn)
             for tbl in (
                 "papers",
                 "centers",

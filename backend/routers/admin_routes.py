@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -152,8 +153,16 @@ def admin_anchor_ref(
     _admin: dict = Depends(auth.require_admin),
 ) -> dict:
     """Persist external anchor reference (public Gist URL) for current epoch."""
-    if not body.url.strip():
+    url = body.url.strip()
+    if not url:
         raise _err(422, "BAD_INPUT", "Anchor URL must not be empty")
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise _err(
+            422,
+            "BAD_INPUT",
+            "Anchor URL must be a valid http(s) URL",
+        )
     with db.write() as conn:
         state = db.get_meta("state", conn) or "INIT"
         if state not in POST_ANCHOR_STATES:
@@ -166,7 +175,7 @@ def admin_anchor_ref(
         epoch = int(db.get_meta("epoch", conn) or 0)
         cur = conn.execute(
             "UPDATE anchors SET external_ref = ? WHERE epoch = ?",
-            (body.url, epoch),
+            (url, epoch),
         )
         if cur.rowcount == 0:
             raise _err(404, "NOT_FOUND", f"No anchor row for epoch {epoch}")
@@ -174,7 +183,7 @@ def admin_anchor_ref(
             audit_logger.append(
                 conn,
                 "ANCHOR_REF",
-                {"epoch": epoch, "external_ref": body.url},
+                {"epoch": epoch, "external_ref": url},
                 checkpoint=False,
             )
-    return {"external_ref": body.url}
+    return {"external_ref": url}
