@@ -48,9 +48,10 @@
 
 ### Changed / Removed
 - None removed. Built against v6 spec and `shared/CONTRACT.md` / `shared/api_contract.md`.
-- **Hardening fixes (post-C2):**
+- **Hardening fixes (post-C2 & pre-C3 drill):**
   - `seeder.py` / `paper_engine.py`: added unique per-question trace tags (`max_ratio` `73.55–78.12` across 5 random 64-bit seeds) plus automatic seed-offset retry (up to 10 attempts) in `generate_bank` if distinctness ever collides.
   - `forensics.py`: `excerpt_3` preset selection now checks all 499 other `v1` papers to guarantee max overlap `<= 2` and `1.2 <= gap < 4.5` (`SINGLE_SOURCE`, `MEDIUM`/`LOW`, never `HIGH` or near-tie `INCONCLUSIVE`).
+  - `forensics.py` (`parse_leaked_text` / `_normalize_pasted_blocks`): strips `CenterPWA.jsx` card headers (`Q<pos>`, topic badge, `Center X · Seat Y (...) · ID #Z`) and merges standalone option labels (`A.`, `B.`, `C.`, `D.`) across line breaks so browser copy-paste from an unlocked phone attributes cleanly.
 
 ---
 
@@ -86,6 +87,42 @@
 | `reordered_full` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `61.8295` | `(7, 1)` |
 | `reordered_partial` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `HIGH` | `98.5794` | `(7, 1)` |
 | `excerpt_3` | `SINGLE_SOURCE` | `SINGLE_SOURCE` | `MEDIUM` | `2.8134` | `(7, 1)` |
+
+---
+
+## C3 Live Drill
+
+| Step | Verdict | Tier | Gap | Cover | Time (ms) | Status |
+|---|---|---|---|---|---|---|
+| Open archive (3 trustee shares) | — | — | — | — | — | Pending live drill |
+| `collusion_2` | | | | | | Pending live drill |
+| `clean` | | | | | | Pending live drill |
+| `altered` | | | | | | Pending live drill |
+| `reordered_full` | | | | | | Pending live drill |
+| `reordered_partial` | | | | | | Pending live drill |
+| `collusion_3` | | | | | | Pending live drill |
+| `fabricated` | | | | | | Pending live drill |
+| `assembled` | | | | | | Pending live drill |
+| `setter_side` | | | | | | Pending live drill |
+| `excerpt_3` | | | | | | Pending live drill |
+| Real-text copy from Center 401 phone | | | | | | Pending live drill |
+| Tamper `paper_questions` → analyze | | | | | | Pending live drill |
+| Tamper `off` → analyze | | | | | | Pending live drill |
+| Tamper `ciphertext` → analyze → `off` | | | | | | Pending live drill |
+| `/audit` → Verify chain (post Close exam) | — | — | — | — | — | Pending live drill |
+
+---
+
+## Judge Q&A — Forensics Answers
+
+1. **Why is the tier an evidence gap, not a probability of guilt?**
+   - `score(c) = S_q(c) + O(c)` is a natural-log score combining question-set rarity (`ln(500 / f(q))`) and option-watermark likelihood ratios. The **gap** is `best_cover_score - runner_up_score` (starting cutoffs: `High >= ln(100) ≈ 4.6`, `Medium >= ln(10) ≈ 2.3`, else `Low`). It measures how strongly one paper copy (or 2–3-paper cover) separates from the next-best paper in the bank—**never** a Bayesian posterior probability of human guilt. Every output states: *"A result names a paper copy, never a guilty person."*
+2. **What does a partial reorder do?**
+   - Because `O(c)` averages over a λ-mixture (`λ ∈ {0.1, 0.5, 0.9, 1.0}`, `π = {0.35, 0.25, 0.25, 0.15}`), matching option orders strongly boost the true source while mismatched or reordered items do **not** wipe out the score (`O` has a bounded floor around `ln(0.15) ≈ -1.9`, e.g., `O(9/12) = +20.22`, `O(0/12) = -1.51`). In our preset runs, `reordered_partial` (15 printed + 15 canonical) scored `gap = 98.58` (`HIGH`, `(7, 1)` #1), and `reordered_full` (all 30 sorted canonical) still scored `gap = 61.83` (`HIGH`, `(7, 1)` #1) because canonical order (index 0) is never assigned to permutable questions and is excluded from `O(c)`.
+3. **Why isn't `excerpt_3` High?**
+   - Each question appears in ~30 of 500 papers (`ln(500/30) ≈ 2.81` marks of evidence), so 3 questions with reordered/canonical options carry no option-watermark signal (`O = 0`) and share 2 of those questions with another v1 paper. The gap to the runner-up is only ~1 question's rarity (`gap = 2.81 < 4.6`, `MEDIUM` rather than `HIGH`), reflecting genuinely thin evidence rather than overclaiming confidence.
+4. **How does the Merkle gate stop a framing edit?**
+   - Every paper's Merkle leaf (`Leaf = SHA256(0x00 || epoch || c || v || CompHash || SHA256(ct_blob))`) covers both the ciphertext **and** `CompHash = SHA256(salt || [[q_id, perm_idx], ...])`—the exact question list and option permutation orders forensics reads. Before any forensic matching runs, `check_merkle_gate` recomputes all 1,000 leaves from SQLite `ct_blob` plus the opened archive and checks the rebuilt root against the **external** published anchor (`anchor_<epoch>.json` / Gist) and `SignKey` signature (`root_sig`). Any edit to `paper_questions`, `perm_idx`, or `ct_blob` triggers `409 TAMPER_DETECTED` naming the exact `(center, version)` leaf and halts attribution.
 
 ---
 

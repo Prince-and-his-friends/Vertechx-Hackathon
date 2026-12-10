@@ -802,5 +802,40 @@ def test_generate_bank_retries_distinctness_collision(monkeypatch: pytest.Monkey
     assert calls == [9000, 9001]
 
 
+def test_parse_and_analyze_center_pwa_copy_paste(generated_bundle):
+    bank = generated_bundle["bank"]
+    bank_by_id = generated_bundle["bank_by_id"]
+    papers = generated_bundle["papers"]
+    archive = {
+        "questions": bank,
+        "paper_questions": {f"{c}-{v}": [[q, p] for q, p in items] for (c, v), items in papers.items()},
+        "salts": {},
+        "answer_keys": {},
+        "watermark_key": generated_bundle["wk"].hex(),
+    }
+
+    # Exact DOM selection copy-paste format produced by CenterPWA.jsx
+    dom_blocks = []
+    for pos, (qid, perm) in enumerate(papers[(401, 1)][:25], start=1):
+        q = bank_by_id[qid]
+        opts = [q["options"][i] for i in paper_engine.PERMS[perm]]
+        dom_blocks.append(
+            f"Q{pos}\n{q['topic']}\nCenter 401 · Seat 1 (ABC1234) · ID #{qid}\n\n"
+            f"{q['text']}\n\n"
+            f"A.\n{opts[0]}\n\nB.\n{opts[1]}\n\nC.\n{opts[2]}\n\nD.\n{opts[3]}"
+        )
+    dom_text = "\n\n".join(dom_blocks)
+    parsed = forensics.parse_leaked_text(dom_text)
+    assert len(parsed) == 25
+    assert all(len(item["options"]) == 4 for item in parsed)
+
+    res = forensics.analyze_archive_leak(dom_text, archive, "00" * 32)
+    assert res["verdict"] == "SINGLE_SOURCE"
+    assert res["tier"] == "HIGH"
+    assert (res["candidates"][0]["center"], res["candidates"][0]["version"]) == (401, 1)
+    assert (res["cover"][0]["center"], res["cover"][0]["version"]) == (401, 1)
+
+
+
 
 
