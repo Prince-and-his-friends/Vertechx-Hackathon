@@ -48,7 +48,7 @@
 
 ### Changed / Removed
 - None removed. Built against v6 spec and `shared/CONTRACT.md` / `shared/api_contract.md`.
-- Note on cross-module integration: `auth` bearer verification in `forensics_routes.py` / `audit_routes.py` currently looks up `verify_bearer` / `verify_token` / `decode_token` / `get_user_from_token` on `backend.auth` (to be verified against Zaahid's `backend/auth.py` once merged).
+- Verified against Zaahid's `backend/auth.py` (`verify_bearer` + `require_analyst`/`require_admin`) and Bhavaneeth's `origin/backup` (`3a669dc` / `adac1f1`, tagged `policy-gate`): `31/31` backend tests pass and `12/12` automated checks in `backend/verify_all.py` pass (`TIMELOCK=off` and manual phone checklist `NOT VERIFIED`).
 
 ---
 
@@ -92,5 +92,5 @@
 2. IRT spread `<= 0.5` holds under synthetic difficulty estimates (`D_setter`, `D_system`); real exams require pilot calibration.
 3. A forensic tier measures the score gap to the runner-up, never a probability of guilt. Every forensic result carries: *"A result names a paper copy, never a guilty person."*
 4. Forensics supports pasted text and presets (P0/P1); PDF parsing (`pymupdf`) is P2 scope. IRT sensitivity (20 runs) is reported in `GET /api/fairness`.
-5. `test_merkle_against_shared_test_vectors_if_present` skipped locally until `shared/test_vectors.json` is generated and merged from Zaahid.
+5. `test_merkle_against_shared_test_vectors_if_present` skips on isolated `prince` (where `shared/test_vectors.json` stays at C0 empty `[]`), and passes against Zaahid's vectors on `origin/backup`.
 
