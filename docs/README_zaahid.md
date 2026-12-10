@@ -88,7 +88,7 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 ```powershell
 python -m pytest -v -s
 ```
-- **Result (Zaahid branch):** `18 passed` (`16/16` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, and concurrent WAL writes + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
+- **Result (Zaahid branch):** `20 passed` (`18/18` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, concurrent WAL writes, Check 13 wrong AuthKey / old-epoch card rejection after hard reset, and auto-generated default password seeding + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
 - **Combined 4-branch integration test (`zaahid` + `origin/prince` `f2b0fc2` + `origin/bhavaneeth` `b393e2d` + `origin/sanmay` `9d0c04b` in detached worktree):**
   - `pytest` across all 3 suites: **`24 passed in 15.89s`** (`14` Zaahid + `8` Prince + `2` Scaffold).
   - `node frontend/scripts/check_vectors.mjs`: **`PASS 14 / FAIL 0`** against `shared/test_vectors.json`.
