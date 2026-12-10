@@ -45,3 +45,7 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
 - Updated `frontend/src/pages/CenterPWA.jsx` to display pinned drand `R0` round status alongside package verification badges and server countdown notices when `pins.timelock` is enabled.
 - Updated `backend/verify_all.py` to support `--timelock` (or `TIMELOCK=on`), executing live drand quicknet Check #7 (`R0` ceiling check, pre-`R0` beacon lock, forged `422 BAD_BEACON` rejection, `/api/timelock/demo` lock->open transition, live beacon release, and `POST /api/beacon` BLS check) while preserving the default `TIMELOCK=off` policy-gate mode.
 - Merged `origin/prince` (`6197e5d`: `parse_leaked_text` support for CenterPWA DOM copy-paste leaks and forensics unit tests).
+
+## C4 — Final verification & `main` integration
+- Updated root `README.md` with full system overview, P2 `tools/tlock` setup, verification commands (`TIMELOCK=off` and `--timelock`), C4 integration status, and CONTRACT §10 honest limits.
+- Ran complete final test suite (`pytest -q`, `verify_all` default and `--timelock`, `vitest`, `vite build`, `check:vectors`, and live HTTP + PWA static + `TIMELOCK=on` E2E against `uvicorn`) before pushing `bhavaneeth`, `backup`, and `main`.
