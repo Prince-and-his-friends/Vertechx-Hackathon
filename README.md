@@ -81,7 +81,7 @@ Note on Check #14: `backend.verify_all` leaves Check #14 (`airplane-mode QR unlo
 | C2 first integration | done (`policy-gate` tagged) |
 | C3 full run | done (all automated checks green; physical-phone Check #14 recorded by team in `docs/README_zaahid.md`) |
 | P2 time-lock | done (`tools/tlock` drand quicknet bridge + `POST /api/beacon` + `/api/timelock/demo` behind `TIMELOCK=on`; live Check #7 PASS with `--timelock`) |
-| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay` (`sanmay-ui`), and `zaahid` on `main`, `bhavaneeth`, and `backup`; all automated suites passing (`pytest` `39/39`, `vitest` `21/21`, `check:vectors` `14/14`, `verify_all` `12/12` default & `13/13` `--timelock`) |
+| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay` (`sanmay-ui`), and `zaahid` on `main`, `bhavaneeth`, and `backup`; all automated suites passing (`pytest` `41/41`, `vitest` `21/21`, `check:vectors` `14/14`, `verify_all` `12/12` default & `13/13` `--timelock`) |
 
 ---
 

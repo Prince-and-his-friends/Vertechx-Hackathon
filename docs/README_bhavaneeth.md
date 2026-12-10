@@ -49,4 +49,5 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
 ## C4 — Final verification & `main` integration
 - Updated root `README.md` with full system overview, P2 `tools/tlock` setup, verification commands (`TIMELOCK=off` and `--timelock`), C4 integration status, and CONTRACT §10 honest limits.
 - Merged `origin/sanmay-ui` (`effe801`: `/login` route guard, Three.js 3D charts, self-hosted fonts, CSP/security headers, login rate limiting), restored `ID #{q.q_id}` in `CenterPWA.jsx` for single-line DOM leak parsing in `backend/forensics.py`, and added security-header / `/api/docs` / login-throttle assertions in `backend/tests/test_scaffold.py`.
+- Merged `origin/zaahid` (`5d62f70`: hard-reset tamper clearing, `http(s)` validation on `/api/admin/anchor-ref`, canonical `clear_login_throttle()` reset, and `_DEMO_ITEMS` cap).
 - Ran complete final test suite (`pytest -q`, `verify_all` default and `--timelock`, `vitest`, `vite build`, `check:vectors`, and live HTTP + PWA static + `TIMELOCK=off` and `TIMELOCK=on` E2E against `uvicorn`) before pushing `bhavaneeth`, `backup`, and `main`.

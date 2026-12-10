@@ -53,26 +53,30 @@ def test_security_headers_docs_disabled_and_login_throttle():
     from backend import auth
     from backend.main import app
 
-    with TestClient(app) as client:
-        h = client.get("/api/health")
-        assert h.status_code == 200
-        assert h.headers.get("x-frame-options") == "DENY"
-        assert h.headers.get("x-content-type-options") == "nosniff"
-        assert h.headers.get("referrer-policy") == "no-referrer"
-        assert "default-src 'self'" in (h.headers.get("content-security-policy") or "")
-        assert "no-store" in (h.headers.get("cache-control") or "")
-        assert "noindex" in (h.headers.get("x-robots-tag") or "")
-        assert client.get("/api/docs").status_code == 404
-        assert client.get("/api/openapi.json").status_code == 404
+    auth.clear_login_throttle()
+    try:
+        with TestClient(app) as client:
+            h = client.get("/api/health")
+            assert h.status_code == 200
+            assert h.headers.get("x-frame-options") == "DENY"
+            assert h.headers.get("x-content-type-options") == "nosniff"
+            assert h.headers.get("referrer-policy") == "no-referrer"
+            assert "default-src 'self'" in (h.headers.get("content-security-policy") or "")
+            assert "no-store" in (h.headers.get("cache-control") or "")
+            assert "noindex" in (h.headers.get("x-robots-tag") or "")
+            assert client.get("/api/docs").status_code == 404
+            assert client.get("/api/openapi.json").status_code == 404
 
-        probe_user = "throttle-probe"
-        for _ in range(auth.LOGIN_MAX_FAILS):
-            r = client.post("/api/auth/login", json={"username": probe_user, "password": "wrong-password"})
-            assert r.status_code == 401
-        blocked = client.post("/api/auth/login", json={"username": probe_user, "password": "wrong-password"})
-        assert blocked.status_code == 429
-        assert blocked.json()["detail"]["error"] == "RATE_LIMITED"
-        assert int(blocked.headers.get("retry-after", "0")) >= 1
+            probe_user = "throttle-probe"
+            for _ in range(auth.LOGIN_MAX_FAILS):
+                r = client.post("/api/auth/login", json={"username": probe_user, "password": "wrong-password"})
+                assert r.status_code == 401
+            blocked = client.post("/api/auth/login", json={"username": probe_user, "password": "wrong-password"})
+            assert blocked.status_code == 429
+            assert blocked.json()["detail"]["error"] == "RATE_LIMITED"
+            assert int(blocked.headers.get("retry-after", "0")) >= 1
+    finally:
+        auth.clear_login_throttle()
 
 
 def test_api_contract_routes_registered():
