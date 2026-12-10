@@ -48,11 +48,11 @@
 ## Verification & Checks
 
 - **Tests (sanmay branch):** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (5/5) and `src/services/ui.test.jsx` (2/2) passed (7/7 total).
-- **Integrated Test Run (`origin/bhavaneeth` `b393e2d` + `sanmay` `182d4b3` in detached worktree):**
-  - Merge: zero conflicts (`ort` merge across all 25 Sanmay files).
+- **Integrated Test Run (`origin/backup` C2 `policy-gate` `adac1f1` + `sanmay` `d232677` in detached worktree):**
+  - Merge: zero conflicts across all P0/P1/P2 Sanmay files (including `CenterPWA.jsx` integration).
   - `node scripts/check_vectors.mjs`: **PASS 14 / FAIL 0**.
-  - `npm test`: **3 test files, 15 / 15 passed** (`api.test.js` 4, `webcrypto.test.js` 9, `ui.test.jsx` 2).
-  - `npm run build`: **passed in 2.93s** (0 chunk warnings, PWA v2.0.0 generated).
+  - `npm test`: **4 test files, 17 / 17 passed** (`api.test.js` 5, `webcrypto.test.js` 9, `centerPwa.test.jsx` 1, `ui.test.jsx` 2).
+  - `npm run build`: **passed in 3.29s** (0 chunk warnings, PWA v2.0.0 with 23 precache entries).
 - **Production Build:** `npm run build` (`vite build`) — builds cleanly with PWA v2.0.0 (`dist/sw.js`, `dist/manifest.webmanifest`).
 - **Contract Cross-Check:** Verified all endpoints and JSON shapes against `shared/schemas.py`, `origin/zaahid` routers, and `origin/prince` routers (`clean`, `altered`, `collusion_2`, `fabricated` presets; boolean `checkpoints_ok`).
 - **C1 Compatibility Check:** Verified against Bhavaneeth's `origin/bhavaneeth` `src/lib/*` (`signedFetch`, `offlineStore`, `qrScan`, `webcrypto`); fixed `#trustee-qr-reader` DOM mount timing in `TrusteePortal.jsx` prior to `startScan()`.
