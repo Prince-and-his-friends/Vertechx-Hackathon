@@ -1104,6 +1104,32 @@ def test_init_status_error_cases_and_expired_bearer(ghost_env):
     assert fail_hard.json()["detail"]["error"] == "CONSTRAINT_FAILED"
     assert client.get("/api/status").json()["state"] == "INIT"
 
+    # Bank distinctness ValueError retries cleanly and succeeds, or returns 500 CONSTRAINT_FAILED if exhausted.
+    orig_gen_papers = _make_fake_prince_modules(num_centers=4)[0].generate_papers
+    monkeypatch.setattr(ghost_env["paper_engine"], "generate_papers", orig_gen_papers)
+    orig_gen_bank = ghost_env["paper_engine"].generate_bank
+    attempts = {"count": 0}
+
+    def _flaky_bank(seed):
+        attempts["count"] += 1
+        if attempts["count"] <= 2:
+            raise ValueError("max token_set_ratio=82.20 >= 80.0")
+        return orig_gen_bank(seed)
+
+    monkeypatch.setattr(ghost_env["paper_engine"], "generate_bank", _flaky_bank)
+    retry_hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert retry_hard.status_code == 200, retry_hard.text
+    assert retry_hard.json()["state"] == "MERKLE_ANCHORED"
+    assert attempts["count"] == 3
+
+    def _always_bad_bank(seed):
+        raise ValueError("max token_set_ratio=85.00 >= 80.0")
+
+    monkeypatch.setattr(ghost_env["paper_engine"], "generate_bank", _always_bad_bank)
+    exhausted_hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert exhausted_hard.status_code == 500
+    assert exhausted_hard.json()["detail"]["error"] == "CONSTRAINT_FAILED"
+
     # Expired bearer token -> 401 NOT_AUTHENTICATED.
     exp_tok, _ = auth.create_bearer_token("admin", "admin", ttl_s=-10)
     r_exp = client.post(

@@ -25,6 +25,7 @@ except ImportError:  # C0 stubs not merged yet
 
 QR_DEMO_CENTERS = {1, 7, 123, 401}
 TOTAL_LEAVES = 1000
+MAX_BANK_ATTEMPTS = 8
 
 
 class ConstraintFailedError(RuntimeError):
@@ -137,8 +138,23 @@ def run(
             db.set_meta(conn, "root", None)
             db.set_meta(conn, "root_sig", None)
 
-            # Step 1: Question bank & centers.
-            bank = paper_engine.generate_bank(seed_val)
+            # Step 1: Question bank & centers (retry distinctness rejections cleanly).
+            last_bank_err: Exception | None = None
+            for attempt in range(MAX_BANK_ATTEMPTS):
+                attempt_seed = (
+                    (seed_val + attempt) & ((1 << 64) - 1)
+                    if rng_seed is not None
+                    else (secrets.randbits(64) if attempt > 0 else seed_val)
+                )
+                try:
+                    bank = paper_engine.generate_bank(attempt_seed)
+                    break
+                except ValueError as exc:
+                    last_bank_err = exc
+            else:
+                raise ConstraintFailedError(
+                    {"stage": "generate_bank", "error": str(last_bank_err)}
+                ) from last_bank_err
             centers = paper_engine.generate_centers()
             bank_by_id = {int(q["id"]): q for q in bank}
 
@@ -151,7 +167,9 @@ def run(
             except ConstraintFailedError:
                 raise
             except Exception as exc:
-                raise ConstraintFailedError(str(exc)) from exc
+                raise ConstraintFailedError(
+                    getattr(exc, "diagnostics", None) or str(exc)
+                ) from exc
 
             conn.execute(
                 "INSERT OR REPLACE INTO reports (epoch, kind, json) VALUES (?, ?, ?)",
