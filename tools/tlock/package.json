@@ -1,0 +1,11 @@
+{
+  "name": "ghost-paper-tlock",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "drand quicknet tlock-js and BLS beacon verification bridge for GHOST PAPER",
+  "dependencies": {
+    "drand-client": "1.4.2",
+    "tlock-js": "0.9.0"
+  }
+}

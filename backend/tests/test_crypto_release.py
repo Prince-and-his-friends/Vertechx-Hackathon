@@ -21,6 +21,7 @@ from backend import gen_vectors
 from backend import main as backend_main
 from backend import session_state as ss
 from backend import setup_ceremony
+from backend import timelock as tl
 from backend.routers import admin_routes, release_routes
 
 
@@ -1383,3 +1384,216 @@ def test_setup_1000_papers_performance(tmp_path, monkeypatch):
     assert len(list(cards_dir.glob("trustee_*.json"))) == 5
     assert len(list(cards_dir.glob("*.png"))) == 9
     print(f"1,000-paper setup elapsed_s={res['elapsed_s']}")
+
+
+_REAL_QUICKNET_ROUND = 34709882
+_REAL_QUICKNET_SIG = (
+    "b6284b5efd4d2a4bd3391feb51e5984c429942ae407b0385fde4e5602ccb1032"
+    "4f3f7d02199c839cc52b9e718123ab96"
+)
+
+
+def test_timelock_bridge_encrypt_decrypt_and_bls_rejection(tmp_path, monkeypatch):
+    monkeypatch.setenv("GHOST_DB", str(tmp_path / "tl_unit.db"))
+    monkeypatch.setenv("TIMELOCK", "off")
+    secret = secrets.token_bytes(32)
+
+    with pytest.raises(tl.TimelockError):
+        tl.encrypt(secret, _REAL_QUICKNET_ROUND)
+    with pytest.raises(tl.TimelockError):
+        tl.decrypt("BEGIN AGE ENCRYPTED FILE", _REAL_QUICKNET_ROUND, _REAL_QUICKNET_SIG)
+
+    monkeypatch.setenv("TIMELOCK", "on")
+    info = tl.chain_info(live=False)["chain_info"]
+    assert info["hash"] == tl.QUICKNET_CHAIN_HASH
+    assert info["period"] == 3
+    assert info["genesis_time"] == tl.QUICKNET_GENESIS
+    assert info["schemeID"] == "bls-unchained-g1-rfc9380"
+
+    assert tl.verify_beacon(_REAL_QUICKNET_ROUND, _REAL_QUICKNET_SIG)["ok"] is True
+
+    # Forged signature (1 bit flipped) & mismatched round must fail BLS check.
+    bad_sig = _REAL_QUICKNET_SIG[:-2] + f"{int(_REAL_QUICKNET_SIG[-2:], 16) ^ 1:02x}"
+    with pytest.raises(tl.BadBeaconError):
+        tl.verify_beacon(_REAL_QUICKNET_ROUND, bad_sig)
+    with pytest.raises(tl.BadBeaconError):
+        tl.verify_beacon(_REAL_QUICKNET_ROUND + 1, _REAL_QUICKNET_SIG)
+    with pytest.raises(tl.BadBeaconError):
+        tl.verify_beacon(_REAL_QUICKNET_ROUND, "abcd")
+
+    ct = tl.encrypt(secret, _REAL_QUICKNET_ROUND)
+    assert "BEGIN AGE ENCRYPTED FILE" in ct
+    assert tl.decrypt(ct, _REAL_QUICKNET_ROUND, _REAL_QUICKNET_SIG) == secret
+
+    # Future round cannot be decrypted early even with a real past signature.
+    future_round = tl.compute_r0(int(time.time()) + 120)
+    ct_future = tl.encrypt(secret, future_round)
+    with pytest.raises(tl.BadBeaconError):
+        tl.decrypt(ct_future, future_round, _REAL_QUICKNET_SIG)
+
+
+def test_timelock_on_ceremony_beacon_release_and_demo(ghost_env):
+    client = ghost_env["client"]
+    artifacts = ghost_env["artifacts_dir"]
+    monkeypatch = ghost_env["monkeypatch"]
+
+    from backend.routers import release_routes as rr
+
+    rr._DEMO_ITEMS.clear()
+    rr._BEACON_CACHE.clear()
+    rr._BEACON_NEG_TS.clear()
+
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    # With TIMELOCK=off, P2 endpoints return 404.
+    assert client.post("/api/timelock/demo", json={"text": "x"}, headers=adm_hdr).status_code == 404
+    assert client.get("/api/timelock/demo/missing", headers=adm_hdr).status_code == 404
+    assert (
+        client.post(
+            "/api/beacon",
+            json={"round": _REAL_QUICKNET_ROUND, "signature": _REAL_QUICKNET_SIG},
+            headers=adm_hdr,
+        ).status_code
+        == 404
+    )
+
+    monkeypatch.setenv("TIMELOCK", "on")
+    monkeypatch.setenv("T0_DELAY_S", "10")
+    monkeypatch.setenv("TIMELOCK_DEMO_DELAY_S", "60")
+    monkeypatch.setattr(tl, "fetch_beacon", lambda r: {"ok": False, "relay_has_beacon": False, "round": r})
+
+    clock = _install_fake_clock(monkeypatch)
+    orig_compute_r0 = tl.compute_r0
+    # Pin compute_r0 for this test epoch so setup encrypts real T to _REAL_QUICKNET_ROUND
+    # and we verify genuine offline tlock decrypt + HKDF seed2 token unlock end-to-end.
+    monkeypatch.setattr(tl, "compute_r0", lambda t0_val: _REAL_QUICKNET_ROUND)
+
+    hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert hard.status_code == 200
+    epoch = hard.json()["epoch"]
+    t0 = hard.json()["t0"]
+
+    st = client.get("/api/status").json()
+    assert st["timelock"] is True
+    assert st["r0"] == _REAL_QUICKNET_ROUND
+    assert ss.get_T() is None
+
+    anchor_disk = json.loads((artifacts / f"anchor_{epoch}.json").read_text(encoding="utf-8"))
+    assert anchor_disk["timelock"] is True
+    assert anchor_disk["r0"] == _REAL_QUICKNET_ROUND
+
+    # Restore compute_r0 to test real future-round demo locking.
+    monkeypatch.setattr(tl, "compute_r0", orig_compute_r0)
+    assert client.post("/api/timelock/demo", json={"text": ""}, headers=adm_hdr).status_code == 422
+
+    demo_create = client.post("/api/timelock/demo", json={"text": "ASTRA-LIVE-LOCK"}, headers=adm_hdr)
+    assert demo_create.status_code == 200
+    demo_id = demo_create.json()["id"]
+    demo_status = client.get(f"/api/timelock/demo/{demo_id}", headers=adm_hdr)
+    assert demo_status.status_code == 200
+    assert demo_status.json()["status"] == "locked"
+    assert demo_status.json()["relay_has_beacon"] is False
+    assert demo_status.json()["seconds_left"] > 0
+    assert demo_status.json()["text"] is None
+
+    # Arm 3 release shares before T0 -> blocked by T0 gate.
+    cards = {i: _load_card(artifacts, f"trustee_{i}.json") for i in range(1, 6)}
+    for tid in (1, 2, 3):
+        body = json.dumps({"kind": "release", "share": cards[tid]["rs"]}, separators=(",", ":")).encode("utf-8")
+        hdr = _signed_headers(client, f"trustee:{tid}", cards[tid]["k"], "POST", f"/api/quorum/{epoch}/shares", body)
+        r = client.post(f"/api/quorum/{epoch}/shares", content=body, headers={**hdr, "Content-Type": "application/json"})
+        assert r.status_code == 200
+
+    c1_card = _load_card(artifacts, "center_1.json")
+    c1_f = cc.unb64u(c1_card["f"])
+    c1_seed = cc.b64u(cc.hkdf(c1_f, b"auth", 32))
+    assert (
+        client.get(
+            f"/api/release/{epoch}/1",
+            headers=_signed_headers(client, "center:1", c1_seed, "GET", f"/api/release/{epoch}/1"),
+        ).status_code
+        == 409
+    )
+
+    # Even after T0, without relay beacon or uploaded beacon it remains QUORUM_ARMED.
+    clock["ts"] = t0 + 5
+    assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+
+    # Forged beacon rejected with 422 BAD_BEACON before touching DB/release.
+    forged_sig = _REAL_QUICKNET_SIG[:-2] + f"{int(_REAL_QUICKNET_SIG[-2:], 16) ^ 1:02x}"
+    forged_res = client.post(
+        "/api/beacon",
+        json={"round": _REAL_QUICKNET_ROUND, "signature": forged_sig},
+        headers=adm_hdr,
+    )
+    assert forged_res.status_code == 422
+    assert forged_res.json()["detail"]["error"] == "BAD_BEACON"
+    assert client.get("/api/status").json()["state"] == "QUORUM_ARMED"
+
+    # Valid beacon via POST /api/beacon passes BLS, unlocks ct_t -> T, builds seed2 tokens, and wipes T.
+    valid_res = client.post(
+        "/api/beacon",
+        json={"round": _REAL_QUICKNET_ROUND, "signature": _REAL_QUICKNET_SIG},
+        headers=adm_hdr,
+    )
+    assert valid_res.status_code == 200
+    assert valid_res.json() == {"ok": True}
+    assert client.get("/api/status").json()["state"] == "RELEASE_OPEN"
+    assert ss.get_T() is None
+
+    # Create a demo locked to _REAL_QUICKNET_ROUND and confirm it opens via BLS-verified cached beacon.
+    monkeypatch.setattr(tl, "compute_r0", lambda t0_val: _REAL_QUICKNET_ROUND)
+    demo2 = client.post("/api/timelock/demo", json={"text": "ASTRA-UNLOCKED"}, headers=adm_hdr)
+    assert demo2.status_code == 200
+    demo2_id = demo2.json()["id"]
+    demo2_open = client.get(f"/api/timelock/demo/{demo2_id}", headers=adm_hdr)
+    assert demo2_open.status_code == 200
+    assert demo2_open.json() == {
+        "status": "open",
+        "relay_has_beacon": True,
+        "seconds_left": 0,
+        "text": "ASTRA-UNLOCKED",
+    }
+
+    # Center 1 token opens its sealed paper (proving T matched setup seed2!).
+    sync_data = client.get(
+        "/api/centers/1/sync",
+        headers=_signed_headers(client, "center:1", c1_seed, "GET", "/api/centers/1/sync"),
+    ).json()
+    assert sync_data["pins"]["timelock"] is True
+    assert sync_data["pins"]["r0"] == _REAL_QUICKNET_ROUND
+    rel = client.get(
+        f"/api/release/{epoch}/1",
+        headers=_signed_headers(client, "center:1", c1_seed, "GET", f"/api/release/{epoch}/1"),
+    )
+    assert rel.status_code == 200
+    tok = cc.parse_token(cc.unb64u(rel.json()["token"]))
+    pkg1 = next(p for p in sync_data["packages"] if p["version"] == 1)
+    pt = json.loads(
+        cc.open_paper(
+            cc.unb64u(pkg1["ct_blob"]),
+            cc.unb64u(pkg1["wrapped_dek"]),
+            c1_f,
+            tok["seed2"],
+            epoch,
+            1,
+            1,
+        ).decode("utf-8")
+    )
+    assert len(pt["questions"]) == 5
+    assert pt["center"] == 1
+    assert pt["epoch"] == epoch
+
+    # Soft reset keeps cached public beacon in anchors, so re-arming releases offline too.
+    assert client.post("/api/admin/reset?mode=soft", headers=adm_hdr).status_code == 200
+    for tid in (2, 4, 5):
+        body = json.dumps({"kind": "release", "share": cards[tid]["rs"]}, separators=(",", ":")).encode("utf-8")
+        hdr = _signed_headers(client, f"trustee:{tid}", cards[tid]["k"], "POST", f"/api/quorum/{epoch}/shares", body)
+        r2 = client.post(f"/api/quorum/{epoch}/shares", content=body, headers={**hdr, "Content-Type": "application/json"})
+        assert r2.status_code == 200
+    assert r2.json()["state"] == "RELEASE_OPEN"
+
+    rr._DEMO_ITEMS.clear()
+    rr._BEACON_CACHE.clear()
+    rr._BEACON_NEG_TS.clear()

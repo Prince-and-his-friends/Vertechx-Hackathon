@@ -50,6 +50,8 @@ POST_ANCHOR_STATES = (
     "AUDIT_DONE",
 )
 _DEMO_ITEMS: dict[str, dict[str, Any]] = {}
+_BEACON_CACHE: dict[int, str] = {}
+_BEACON_NEG_TS: dict[int, float] = {}
 
 
 def _err(status: int, code: str, message: str, **extra: Any) -> HTTPException:
@@ -93,6 +95,68 @@ def _current_meta_snapshot(conn=None) -> dict[str, Any]:
     }
 
 
+def _resolve_timelock_secret(epoch: int, r0: int | None, now: int) -> bytes | None:
+    """Resolve time-locked secret T from RAM, persisted beacon, or live quicknet relay."""
+    cached_t = ss.get_T()
+    if cached_t is not None:
+        return cached_t
+
+    conn = db.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT r0, ct_t, beacon FROM anchors WHERE epoch = ?",
+            (epoch,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if row is None or not row["ct_t"]:
+        return None
+    target_r0 = int(row["r0"]) if row["r0"] is not None else r0
+    if target_r0 is None:
+        return None
+
+    ct_t = str(row["ct_t"])
+    db_beacon = row["beacon"]
+    beacon_sig = db_beacon or _BEACON_CACHE.get(target_r0)
+    from_cache_only = db_beacon is None and beacon_sig is not None
+
+    if beacon_sig is None:
+        if now < tl.round_unlock_time(target_r0):
+            return None
+        last_try = _BEACON_NEG_TS.get(target_r0, 0.0)
+        if time.monotonic() - last_try < 2.0:
+            return None
+        fetched = tl.fetch_beacon(target_r0)
+        if not (fetched.get("ok") and fetched.get("signature")):
+            _BEACON_NEG_TS[target_r0] = time.monotonic()
+            return None
+        beacon_sig = str(fetched["signature"])
+        _BEACON_CACHE[target_r0] = beacon_sig
+        from_cache_only = True
+
+    try:
+        T = tl.decrypt(ct_t, target_r0, str(beacon_sig))
+    except tl.TimelockError:
+        return None
+
+    if from_cache_only:
+        with db.write() as conn:
+            conn.execute(
+                "UPDATE anchors SET beacon = ? WHERE epoch = ? AND beacon IS NULL",
+                (str(beacon_sig), epoch),
+            )
+            _append_audit(
+                conn,
+                "BEACON_FETCHED",
+                {"epoch": epoch, "round": target_r0},
+                checkpoint=False,
+            )
+
+    ss.set_T(T)
+    return T
+
+
 def maybe_release() -> bool:
     """Release tokens automatically on the first request at or after T0 while QUORUM_ARMED."""
     with ss.lock():
@@ -106,9 +170,12 @@ def maybe_release() -> bool:
         if S is None:
             return False
 
-        T = ss.get_T() if snap["timelock"] else None
-        if snap["timelock"] and T is None:
-            return False
+        if snap["timelock"]:
+            T = _resolve_timelock_secret(snap["epoch"], snap["r0"], now)
+            if T is None:
+                return False
+        else:
+            T = None
 
         epoch = snap["epoch"]
         active_v = snap["active_version"]
@@ -731,10 +798,14 @@ def create_timelock_demo(
 ) -> dict:
     if not tl.is_enabled():
         raise _err(404, "NOT_FOUND", "Time-lock demo is disabled when TIMELOCK=off")
-    unlock_at = int(time.time()) + int(db.get_setting("T0_DELAY_S", "180") or "180")
-    target_round = tl.compute_r0(unlock_at)
+    if not body.text:
+        raise _err(422, "BAD_INPUT", "text must not be empty")
+    demo_delay_s = int(db.get_setting("TIMELOCK_DEMO_DELAY_S", "60") or "60")
+    target_ts = int(time.time()) + demo_delay_s
+    target_round = tl.compute_r0(target_ts)
+    unlock_at = tl.round_unlock_time(target_round)
     ct_t = tl.encrypt(body.text.encode("utf-8"), target_round)
-    demo_id = hashlib.sha256(f"{unlock_at}:{ct_t}".encode("utf-8")).hexdigest()[:16]
+    demo_id = hashlib.sha256(f"{unlock_at}:{target_round}:{ct_t}".encode("utf-8")).hexdigest()[:16]
     _DEMO_ITEMS[demo_id] = {
         "round": target_round,
         "unlock_at": unlock_at,
@@ -755,12 +826,44 @@ def get_timelock_demo(
     item = _DEMO_ITEMS.get(demo_id)
     if item is None:
         raise _err(404, "NOT_FOUND", f"Unknown demo id {demo_id}")
+
+    if item["text"] is not None:
+        return {
+            "status": "open",
+            "relay_has_beacon": True,
+            "seconds_left": 0,
+            "text": item["text"],
+        }
+
+    target_round = int(item["round"])
+    beacon_sig = _BEACON_CACHE.get(target_round)
+    if beacon_sig is None:
+        fetched = tl.fetch_beacon(target_round)
+        if fetched.get("ok") and fetched.get("signature"):
+            beacon_sig = str(fetched["signature"])
+            _BEACON_CACHE[target_round] = beacon_sig
+            item["relay_has_beacon"] = True
+
+    if beacon_sig is not None:
+        try:
+            plain_bytes = tl.decrypt(item["ct_t"], target_round, beacon_sig)
+            item["text"] = plain_bytes.decode("utf-8")
+            item["relay_has_beacon"] = True
+            return {
+                "status": "open",
+                "relay_has_beacon": True,
+                "seconds_left": 0,
+                "text": item["text"],
+            }
+        except tl.TimelockError:
+            pass
+
     seconds_left = max(0, int(item["unlock_at"] - time.time()))
     return {
-        "status": "open" if item["text"] is not None else "locked",
+        "status": "locked",
         "relay_has_beacon": bool(item["relay_has_beacon"]),
         "seconds_left": seconds_left,
-        "text": item["text"],
+        "text": None,
     }
 
 
@@ -771,14 +874,56 @@ def post_beacon(
 ) -> dict:
     if not tl.is_enabled():
         raise _err(404, "NOT_FOUND", "Beacon endpoint disabled when TIMELOCK=off")
+
     try:
-        sig_bytes = bytes.fromhex(body.signature)
-    except ValueError as exc:
-        raise _err(422, "BAD_BEACON", "Invalid beacon signature hex") from exc
-    if len(sig_bytes) < 48:
-        raise _err(422, "BAD_BEACON", "Invalid BLS beacon signature length")
-    raise _err(
-        422,
-        "BAD_BEACON",
-        "Live drand BLS verification requires P2 tools/tlock setup",
-    )
+        verified = tl.verify_beacon(body.round, body.signature)
+    except tl.BadBeaconError as exc:
+        raise _err(422, "BAD_BEACON", str(exc)) from exc
+
+    verified_round = int(verified["round"])
+    sig_hex = str(verified["signature"])
+    _BEACON_CACHE[verified_round] = sig_hex
+
+    for item in _DEMO_ITEMS.values():
+        if int(item["round"]) == verified_round and item["text"] is None:
+            item["relay_has_beacon"] = True
+            try:
+                plain_bytes = tl.decrypt(item["ct_t"], verified_round, sig_hex)
+                item["text"] = plain_bytes.decode("utf-8")
+            except tl.TimelockError:
+                pass
+
+    with ss.lock():
+        snap = _current_meta_snapshot()
+        epoch = snap["epoch"]
+        if epoch > 0:
+            conn = db.get_conn()
+            try:
+                row = conn.execute(
+                    "SELECT r0, ct_t FROM anchors WHERE epoch = ?",
+                    (epoch,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if row is not None and row["r0"] == verified_round and row["ct_t"]:
+                try:
+                    T = tl.decrypt(str(row["ct_t"]), verified_round, sig_hex)
+                except tl.BadBeaconError as exc:
+                    raise _err(422, "BAD_BEACON", str(exc)) from exc
+                except tl.TimelockError as exc:
+                    raise _err(409, "WRONG_STATE", str(exc), state=snap["state"]) from exc
+                with db.write() as conn:
+                    conn.execute(
+                        "UPDATE anchors SET beacon = ? WHERE epoch = ?",
+                        (sig_hex, epoch),
+                    )
+                    _append_audit(
+                        conn,
+                        "BEACON_ACCEPTED",
+                        {"epoch": epoch, "round": verified_round},
+                        checkpoint=False,
+                    )
+                ss.set_T(T)
+                maybe_release()
+
+    return {"ok": True}
