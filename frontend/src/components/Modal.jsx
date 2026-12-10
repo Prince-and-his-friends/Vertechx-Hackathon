@@ -1,12 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 /**
- * Accessible confirmation / detail modal with Escape-to-close support.
+ * Accessible confirmation / detail modal with Escape-to-close and initial focus management.
  */
 export function Modal({ open, title, onClose, children, footer }) {
+  const closeBtnRef = useRef(null);
+
   useEffect(() => {
     if (!open) return undefined;
+    closeBtnRef.current?.focus();
     const onKey = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
@@ -32,6 +35,7 @@ export function Modal({ open, title, onClose, children, footer }) {
             {title}
           </h3>
           <button
+            ref={closeBtnRef}
             type="button"
             className="hash-icon-btn"
             onClick={onClose}

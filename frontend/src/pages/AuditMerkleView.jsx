@@ -167,6 +167,12 @@ export default function AuditMerkleView() {
                   <HashText value={anchor.chain_head} />
                 </div>
               </div>
+              <div className="kpi-box">
+                <div className="kpi-label">Root Signature (SignKey)</div>
+                <div style={{ marginTop: 6 }}>
+                  <HashText value={anchor.root_sig} />
+                </div>
+              </div>
             </div>
           ) : (
             <Skeleton lines={2} height={24} />
@@ -180,12 +186,31 @@ export default function AuditMerkleView() {
           icon={GitBranch}
           actions={
             <div className="row-wrap">
+              {[
+                { c: 1, v: 1, label: 'C1 v1' },
+                { c: 7, v: 1, label: 'C7 v1' },
+                { c: 401, v: 1, label: 'C401 v1' },
+                { c: 1, v: 2, label: 'C1 v2' },
+              ].map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  className={`btn btn-sm ${center === q.c && version === q.v ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setCenter(q.c);
+                    setVersion(q.v);
+                    fetchProof(q.c, q.v);
+                  }}
+                >
+                  {q.label}
+                </button>
+              ))}
               <input
                 type="number"
                 min={1}
                 max={500}
                 className="input font-mono"
-                style={{ width: 92, padding: '6px 10px' }}
+                style={{ width: 84, padding: '6px 10px' }}
                 value={center}
                 onChange={(e) => setCenter(Number(e.target.value) || 1)}
                 aria-label="Center ID"

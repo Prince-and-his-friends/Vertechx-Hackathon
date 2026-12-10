@@ -47,7 +47,12 @@
 
 ## Verification & Checks
 
-- **Tests:** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (4/4) and `src/services/ui.test.jsx` (2/2) passed (covering all 10 forensic preset IDs, `AuditVerifyResponse` boolean `checkpoints_ok`, v2 switch, soft reset, P2 timelock, snapshot JSON, error codes, and React SSR rendering of all 4 pages & HUD components).
+- **Tests (sanmay branch):** `npm test` (`vitest run --passWithNoTests`) — `src/services/api.test.js` (5/5) and `src/services/ui.test.jsx` (2/2) passed (7/7 total).
+- **Integrated Test Run (`origin/bhavaneeth` `b393e2d` + `sanmay` `182d4b3` in detached worktree):**
+  - Merge: zero conflicts (`ort` merge across all 25 Sanmay files).
+  - `node scripts/check_vectors.mjs`: **PASS 14 / FAIL 0**.
+  - `npm test`: **3 test files, 15 / 15 passed** (`api.test.js` 4, `webcrypto.test.js` 9, `ui.test.jsx` 2).
+  - `npm run build`: **passed in 2.93s** (0 chunk warnings, PWA v2.0.0 generated).
 - **Production Build:** `npm run build` (`vite build`) — builds cleanly with PWA v2.0.0 (`dist/sw.js`, `dist/manifest.webmanifest`).
 - **Contract Cross-Check:** Verified all endpoints and JSON shapes against `shared/schemas.py`, `origin/zaahid` routers, and `origin/prince` routers (`clean`, `altered`, `collusion_2`, `fabricated` presets; boolean `checkpoints_ok`).
 - **C1 Compatibility Check:** Verified against Bhavaneeth's `origin/bhavaneeth` `src/lib/*` (`signedFetch`, `offlineStore`, `qrScan`, `webcrypto`); fixed `#trustee-qr-reader` DOM mount timing in `TrusteePortal.jsx` prior to `startScan()`.

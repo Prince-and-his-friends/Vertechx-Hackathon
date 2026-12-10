@@ -93,16 +93,22 @@ export default function TrusteePortal() {
     };
   }, [card]);
 
-  // Poll only while waiting for quorum
+  // Poll only while waiting for quorum, and refresh on tab return
   useEffect(() => {
     if (!waitingQuorum) return undefined;
-    const id = setInterval(async () => {
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return;
       const next = await loadStatus();
       if (next && next.quorum?.release >= 3 && next.quorum?.archive >= 3) {
         setWaitingQuorum(false);
       }
-    }, 2000);
-    return () => clearInterval(id);
+    };
+    document.addEventListener('visibilitychange', check);
+    const id = setInterval(check, 2000);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [waitingQuorum, loadStatus]);
 
   useEffect(() => {
@@ -125,10 +131,27 @@ export default function TrusteePortal() {
         return false;
       }
 
-      if (parsed?.t !== 'trustee' || !parsed?.i || !parsed?.k || !parsed?.rs || !parsed?.as) {
+      if (parsed?.t === 'center') {
         setError({
           code: 'BAD_CARD',
-          message: 'Not a valid trustee card payload (missing required fields).',
+          message: 'That looks like a Center card QR. Scan a Trustee card (1–5) on this page instead.',
+        });
+        return false;
+      }
+
+      const trusteeNum = Number(parsed?.i);
+      if (
+        parsed?.t !== 'trustee' ||
+        !Number.isInteger(trusteeNum) ||
+        trusteeNum < 1 ||
+        trusteeNum > 5 ||
+        !parsed?.k ||
+        !parsed?.rs ||
+        !parsed?.as
+      ) {
+        setError({
+          code: 'BAD_CARD',
+          message: 'Not a valid trustee card payload (expected trustee 1–5 with keys and shares).',
         });
         return false;
       }
@@ -470,10 +493,14 @@ export default function TrusteePortal() {
             <button
               type="button"
               className="btn btn-primary btn-lg btn-block"
-              disabled={!card || epochMismatch || Boolean(busyAction)}
+              disabled={!card || epochMismatch || Boolean(busyAction) || Boolean(status?.tokens_ready)}
               onClick={handleApproveRelease}
             >
-              {busyAction === 'release' ? 'Signing & Sending…' : 'Approve Release (Sign Share)'}
+              {status?.tokens_ready
+                ? 'Release Already Open'
+                : busyAction === 'release'
+                  ? 'Signing & Sending…'
+                  : 'Approve Release (Sign Share)'}
             </button>
           </div>
         </GlassCard>
@@ -494,10 +521,22 @@ export default function TrusteePortal() {
             <button
               type="button"
               className="btn btn-amber btn-block"
-              disabled={!card || epochMismatch || Boolean(busyAction)}
+              disabled={
+                !card ||
+                epochMismatch ||
+                Boolean(busyAction) ||
+                status?.active_version === 2 ||
+                ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
+              }
               onClick={handleSwitchV2}
             >
-              {busyAction === 'switch' ? 'Signing Vote…' : 'Approve v2 Switch (Revoke v1)'}
+              {status?.active_version === 2
+                ? 'v2 Already Active'
+                : ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
+                  ? 'Switch Locked (Release Already Open)'
+                  : busyAction === 'switch'
+                    ? 'Signing Vote…'
+                    : 'Approve v2 Switch (Revoke v1)'}
             </button>
           </div>
         </GlassCard>

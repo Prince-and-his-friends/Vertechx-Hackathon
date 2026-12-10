@@ -61,12 +61,17 @@ export default function ForensicsLab() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      await Promise.resolve();
+    const sync = async () => {
       if (!cancelled) await loadData();
-    })();
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    Promise.resolve().then(sync);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [loadData]);
 
@@ -164,11 +169,16 @@ export default function ForensicsLab() {
             }
             icon={Lock}
             actions={
-              status?.archive_open && isAdmin ? (
-                <button type="button" className="btn btn-sm btn-danger" onClick={handleCloseArchive}>
-                  Close archive
+              <div className="row-wrap">
+                <button type="button" className="btn btn-sm" onClick={loadData}>
+                  Refresh status
                 </button>
-              ) : null
+                {status?.archive_open && isAdmin && (
+                  <button type="button" className="btn btn-sm btn-danger" onClick={handleCloseArchive}>
+                    Close archive
+                  </button>
+                )}
+              </div>
             }
           >
             <QuorumMeter
@@ -208,6 +218,14 @@ export default function ForensicsLab() {
                 Simulates an attacker altering Center 7 v1 after anchor sealing. Merkle verification
                 runs before any attribution.
               </p>
+              {status?.tamper && status.tamper !== 'off' && (
+                <div className="banner banner-error">
+                  <span>
+                    <strong>Tamper active ({status.tamper}):</strong> Run any preset below to trigger
+                    the Merkle integrity gate alert.
+                  </span>
+                </div>
+              )}
             </div>
           </GlassCard>
         </div>
