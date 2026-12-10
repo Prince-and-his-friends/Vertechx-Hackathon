@@ -780,4 +780,27 @@ def test_audit_first_row_delete_and_multi_soft_reset(tmp_path: Path):
         conn.close()
 
 
+def test_generate_bank_retries_distinctness_collision(monkeypatch: pytest.MonkeyPatch):
+    calls: list[int] = []
+    orig_gen = seeder.generate_bank
+    orig_val = seeder.validate_bank_distinctness
+
+    def _fake_gen(rng_seed: int = 2026):
+        calls.append(rng_seed)
+        return orig_gen(rng_seed)
+
+    def _fake_val(bank, threshold: float = 80.0):
+        if len(calls) == 1:
+            raise ValueError("Simulated distinctness collision")
+        return orig_val(bank, threshold=threshold)
+
+    monkeypatch.setattr(seeder, "generate_bank", _fake_gen)
+    monkeypatch.setattr(seeder, "validate_bank_distinctness", _fake_val)
+
+    bank = paper_engine.generate_bank(9000)
+    assert len(bank) == 3000
+    assert calls == [9000, 9001]
+
+
+
 

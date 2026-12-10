@@ -32,10 +32,17 @@ class ConstraintError(RuntimeError):
 
 
 def generate_bank(rng_seed: int = 2026) -> list[dict]:
-    """Generate the 3,000-question synthetic bank (thin wrapper around seeder)."""
-    bank = seeder.generate_bank(rng_seed)
-    seeder.validate_bank_distinctness(bank, threshold=80.0)
-    return bank
+    """Generate the 3,000-question synthetic bank, retrying seed offsets if distinctness collides."""
+    last_exc: Exception | None = None
+    for attempt in range(10):
+        bank = seeder.generate_bank(int(rng_seed) + attempt)
+        try:
+            seeder.validate_bank_distinctness(bank, threshold=80.0)
+            return bank
+        except ValueError as exc:
+            last_exc = exc
+    assert last_exc is not None
+    raise last_exc
 
 
 def generate_centers() -> list[dict]:

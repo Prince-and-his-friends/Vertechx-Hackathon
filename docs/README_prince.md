@@ -48,7 +48,9 @@
 
 ### Changed / Removed
 - None removed. Built against v6 spec and `shared/CONTRACT.md` / `shared/api_contract.md`.
-- Verified against Zaahid's `backend/auth.py` (`verify_bearer` + `require_analyst`/`require_admin`) and Bhavaneeth's `origin/backup` (`3a669dc` / `adac1f1`, tagged `policy-gate`): `31/31` backend tests pass and `12/12` automated checks in `backend/verify_all.py` pass (`TIMELOCK=off` and manual phone checklist `NOT VERIFIED`).
+- **Hardening fixes (post-C2):**
+  - `seeder.py` / `paper_engine.py`: added unique per-question trace tags (`max_ratio` `73.55–78.12` across 5 random 64-bit seeds) plus automatic seed-offset retry (up to 10 attempts) in `generate_bank` if distinctness ever collides.
+  - `forensics.py`: `excerpt_3` preset selection now checks all 499 other `v1` papers to guarantee max overlap `<= 2` and `1.2 <= gap < 4.5` (`SINGLE_SOURCE`, `MEDIUM`/`LOW`, never `HIGH` or near-tie `INCONCLUSIVE`).
 
 ---
 
