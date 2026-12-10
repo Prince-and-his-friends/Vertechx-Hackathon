@@ -88,8 +88,9 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 ```powershell
 python -m pytest -v -s
 ```
-- **Result:** `16 passed in 9.44s` (`14/14` in `backend/tests/test_crypto_release.py` + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests use monkeypatched fakes for Prince's `paper_engine`, `merkle_ledger`, `audit_logger`, and `forensics` until Prince's branch merges).
-- **Measured 1,000-paper setup benchmark (`test_setup_1000_papers_performance`):** `0.541s` for 500 centers × 2 versions (1,000 encrypted packages, Merkle tree, 505 card JSONs, 9 QR PNGs, using lightweight fake `paper_engine`).
+- **Result (Zaahid branch):** `16 passed` (`14/14` in `backend/tests/test_crypto_release.py` + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
+- **Combined Zaahid + Prince (`origin/prince` `9c11974`) integration test (detached worktree):** `24 passed in 21.02s` (`test_crypto_release.py` + `test_papers_forensics.py` + `test_scaffold.py`), plus full zero-mock end-to-end API flow verified (`hard reset` → `fairness` / `anchor` / `merkle/proof` → `sync` → 3-of-5 release quorum → `T0` → `release` + decrypt → 3-of-5 archive quorum → `forensics/analyze` presets → `tamper` `paper_questions`/`ciphertext` `409 TAMPER_DETECTED` → `audit/verify` → `close-exam` → `audit-done` → `soft reset` → `audit/verify`).
+- **Measured 1,000-paper setup benchmark:** `0.541s` (fake `paper_engine` in `test_setup_1000_papers_performance`); **`4.084s`** full zero-mock setup with Prince's real 3,000-question bank, IRT swaps, Merkle tree, 10 forensic presets, 505 card JSONs, and 9 QR PNGs (`< 60s` target).
 - **Node 24 WebCrypto cross-check:** 11/11 crypto/Merkle/signed-request cases in `shared/test_vectors.json` verified against `globalThis.crypto.subtle` + Node `crypto`. (Full `frontend/scripts/check_vectors.mjs` dispatch is C1 work owned by Bhavaneeth.)
 
 ---
