@@ -331,18 +331,39 @@ def test_merkle_against_shared_test_vectors_if_present():
         pytest.skip("shared/test_vectors.json not generated yet (Zaahid's gen_vectors.py)")
     data = json.loads(vec_path.read_text(encoding="utf-8"))
     merkle_cases = [c for c in data.get("cases", []) if c.get("kind") == "merkle"]
+    if not merkle_cases:
+        pytest.skip("shared/test_vectors.json has no merkle cases yet")
     for case in merkle_cases:
-        lf = merkle_ledger.leaf(
-            case["epoch"],
-            case["center"],
-            case["version"],
-            bytes.fromhex(case["comp_hash"]),
-            bytes.fromhex(case["ct_hash"]),
-        )
-        if "leaf" in case:
-            assert lf.hex() == case["leaf"]
-        ok = merkle_ledger.verify_proof(lf, case["index"], case["proof"], case["root"])
-        assert ok == (case.get("expect", "pass") == "pass")
+        ver = case.get("ver", case.get("version"))
+        if "pad_leaf_hex" in case:
+            assert merkle_ledger.PAD_LEAF.hex() == case["pad_leaf_hex"]
+        if "items" in case and "salt_hex" in case:
+            ch = merkle_ledger.comp_hash(bytes.fromhex(case["salt_hex"]), case["items"])
+            assert ch.hex() == case["comp_hash_hex"]
+        else:
+            ch = bytes.fromhex(case.get("comp_hash_hex", case.get("comp_hash")))
+
+        if "ct_blob_b64u" in case:
+            ct_sha = hashlib.sha256(merkle_ledger._unb64u(case["ct_blob_b64u"])).digest()
+        else:
+            ct_sha = bytes.fromhex(case.get("ct_sha256_hex", case.get("ct_hash")))
+
+        lf = merkle_ledger.leaf(case["epoch"], case["center"], ver, ch, ct_sha)
+        expected_ok = case.get("expect", "pass") == "pass"
+        if expected_ok and ("leaf_hex" in case or "leaf" in case):
+            assert lf.hex() == case.get("leaf_hex", case.get("leaf"))
+        proof = case.get("proof_hex", case.get("proof"))
+        root = case.get("root_hex", case.get("root"))
+        assert merkle_ledger.verify_proof(lf, case["index"], proof, root) == expected_ok
+        if expected_ok and "root_sig_b64u" in case and "sign_pub_b64u" in case:
+            assert merkle_ledger.verify_anchor_signature(
+                {
+                    "epoch": case["epoch"],
+                    "root": root,
+                    "root_sig": case["root_sig_b64u"],
+                    "sign_pub": case["sign_pub_b64u"],
+                }
+            )
 
 
 # ---------------------------------------------------------------------------

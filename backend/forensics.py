@@ -128,7 +128,7 @@ def set_tamper_mode(
                 break
         if replacement_qid is None:
             replacement_qid = (int(pq[0][0]) % 3000) + 1
-        pq[0][0] = replacement_qid
+        pq[0] = [replacement_qid, int(pq[0][1])]
         _TAMPER_STATE["mode"] = "paper_questions"
         _TAMPER_STATE["target"] = {"center": 7, "version": 1}
         return {"mode": "paper_questions", "target": {"center": 7, "version": 1}}
