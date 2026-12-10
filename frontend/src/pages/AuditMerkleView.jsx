@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Anchor,
+  Camera,
   CheckCircle2,
   ExternalLink,
   GitBranch,
@@ -33,6 +34,7 @@ export default function AuditMerkleView() {
   const [error, setError] = useState(null);
   const [busyProof, setBusyProof] = useState(false);
   const [busyVerify, setBusyVerify] = useState(false);
+  const [snapshotMode, setSnapshotMode] = useState(false);
   const [authSession, setAuthSession] = useState(() => getAuthSession());
 
   const hasAnalyst =
@@ -109,18 +111,64 @@ export default function AuditMerkleView() {
     }
   };
 
+  const handleLoadSnapshot = async () => {
+    setError(null);
+    try {
+      const res = await fetch('/snapshot/audit.json');
+      if (!res.ok) throw new Error('Snapshot JSON not found at /snapshot/audit.json');
+      const snap = await res.json();
+      setAnchor(snap.anchor);
+      setProof(snap.proof);
+      setAuditLog(snap.audit);
+      setVerifyResult(snap.verify);
+      setSnapshotMode(true);
+    } catch (err) {
+      setError({ code: 'SNAPSHOT_ERROR', message: err.message });
+    }
+  };
+
   return (
     <NavShell
       rightMeta={
-        anchor && (
-          <div className="row-wrap">
-            <StatusBadge label={`Epoch ${anchor.epoch}`} tone="cyan" />
-            <StatusBadge label={`R0: ${anchor.r0}`} tone="violet" />
-          </div>
-        )
+        <div className="row-wrap">
+          {snapshotMode && <StatusBadge label="SNAPSHOT (not live)" tone="amber" />}
+          {anchor && (
+            <>
+              <StatusBadge label={`Epoch ${anchor.epoch}`} tone="cyan" />
+              <StatusBadge label={`R0: ${anchor.r0}`} tone="violet" />
+            </>
+          )}
+        </div>
       }
     >
       <div className="stack-lg">
+        {snapshotMode && (
+          <div className="banner banner-warn">
+            <div>
+              <strong>SNAPSHOT (not live):</strong> Displaying static pre-computed anchor &amp; audit data from{' '}
+              <code>/snapshot/audit.json</code>.
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                setSnapshotMode(false);
+                setVerifyResult(null);
+                try {
+                  const [a, p] = await Promise.all([getAnchor(), getMerkleProof(center, version)]);
+                  setAnchor(a);
+                  setProof(p);
+                } catch (err) {
+                  setError(err);
+                }
+                if (hasAnalyst) refreshAudit();
+              }}
+            >
+              Exit snapshot
+            </button>
+          </div>
+        )}
+
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
         {/* Anchor & External Gist Comparison */}
@@ -129,16 +177,21 @@ export default function AuditMerkleView() {
           subtitle="Compare these 4-group fingerprints and root directly against the published Gist"
           icon={Anchor}
           actions={
-            anchor?.external_ref ? (
-              <a
-                href={anchor.external_ref}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-sm btn-primary"
-              >
-                Open Public Gist <ExternalLink size={13} />
-              </a>
-            ) : null
+            <div className="row-wrap">
+              <button type="button" className="btn btn-sm btn-ghost" onClick={handleLoadSnapshot}>
+                <Camera size={14} /> Load pre-computed snapshot
+              </button>
+              {anchor?.external_ref ? (
+                <a
+                  href={anchor.external_ref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-sm btn-primary"
+                >
+                  Open Public Gist <ExternalLink size={13} />
+                </a>
+              ) : null}
+            </div>
           }
         >
           {anchor ? (

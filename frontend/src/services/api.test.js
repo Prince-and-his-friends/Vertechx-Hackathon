@@ -191,15 +191,25 @@ test('health, soft reset preserves t0, P2 timelock demo, and snapshot JSON match
   const beacon = await api.submitBeacon(demo.round, 'deadbeef');
   expect(beacon.ok).toBe(true);
 
-  // Static snapshot matches required HQ fields
-  const snapPath = resolve(process.cwd(), 'public', 'snapshot', 'hq.json');
-  const snap = JSON.parse(readFileSync(snapPath, 'utf-8'));
+  // Static snapshots match required HQ, Forensics, and Audit fields
+  const snapDir = resolve(process.cwd(), 'public', 'snapshot');
+  const snap = JSON.parse(readFileSync(resolve(snapDir, 'hq.json'), 'utf-8'));
   expect(snap.status.threshold).toBe(3);
   expect(snap.fairness.constraints.papers).toBe(1000);
   expect(snap.anchor.sign_fpr).toBeTruthy();
   expect(snap.codes.bytes).toBe(116);
   expect(snap.codes.chars).toBe(155);
   expect(snap.codes.voice_chars).toBe(36);
+
+  const fSnap = JSON.parse(readFileSync(resolve(snapDir, 'forensics.json'), 'utf-8'));
+  expect(fSnap.status.archive_open).toBe(true);
+  expect(fSnap.report.verdict).toBe('MIXED_SOURCES');
+  expect(fSnap.report.disclaimer).toBe('A result names a paper copy, never a guilty person.');
+
+  const aSnap = JSON.parse(readFileSync(resolve(snapDir, 'audit.json'), 'utf-8'));
+  expect(aSnap.proof.proof.length).toBe(10);
+  expect(aSnap.verify.ok).toBe(true);
+  expect(typeof aSnap.verify.checkpoints_ok).toBe('boolean');
 });
 
 test('auth session storage clears expired tokens and supports logout', () => {

@@ -1,0 +1,72 @@
+{
+  "anchor": {
+    "epoch": 7,
+    "root": "a9c4f21d08e73b64a1209c8e5f1d44b3e7c90a12d45f67890123456789abcdef",
+    "root_sig": "snapshot_sig_placeholder",
+    "sign_pub": "snapshot_sign_pub",
+    "sign_fpr": "A4F9-21BC-8E04-77D1",
+    "audit_pub": "snapshot_audit_pub",
+    "audit_fpr": "C912-0B4E-55A3-11F8",
+    "r0": 14892110,
+    "chain_head": "44bc9012de34fa567890bcdef123456789abcdef0123456789abcdef01234567",
+    "external_ref": "https://gist.github.com/example/ghost-paper-anchor"
+  },
+  "proof": {
+    "center": 1,
+    "version": 1,
+    "index": 0,
+    "leaf": "10ab23cd45ef67890123456789abcdef10ab23cd45ef67890123456789abcdef",
+    "proof": [
+      "0101010101010101010101010101010101010101010101010101010101010101",
+      "0202020202020202020202020202020202020202020202020202020202020202",
+      "0303030303030303030303030303030303030303030303030303030303030303",
+      "0404040404040404040404040404040404040404040404040404040404040404",
+      "0505050505050505050505050505050505050505050505050505050505050505",
+      "0606060606060606060606060606060606060606060606060606060606060606",
+      "0707070707070707070707070707070707070707070707070707070707070707",
+      "0808080808080808080808080808080808080808080808080808080808080808",
+      "0909090909090909090909090909090909090909090909090909090909090909",
+      "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+    ],
+    "root": "a9c4f21d08e73b64a1209c8e5f1d44b3e7c90a12d45f67890123456789abcdef",
+    "ok": true
+  },
+  "audit": {
+    "epoch": 7,
+    "head": "44bc9012de34fa567890bcdef123456789abcdef0123456789abcdef01234567",
+    "entries": [
+      {
+        "id": 1,
+        "ts": 1796879800,
+        "type": "EPOCH_INIT",
+        "data": { "epoch": 7 },
+        "hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "checkpoint": true
+      },
+      {
+        "id": 2,
+        "ts": 1796879900,
+        "type": "MERKLE_ANCHORED",
+        "data": { "leaves": 1000, "depth": 10 },
+        "hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "checkpoint": true
+      },
+      {
+        "id": 3,
+        "ts": 1796880050,
+        "type": "RELEASE_OPEN",
+        "data": { "version": 1, "centers": 500 },
+        "hash": "44bc9012de34fa567890bcdef123456789abcdef0123456789abcdef01234567",
+        "checkpoint": true
+      }
+    ]
+  },
+  "verify": {
+    "ok": true,
+    "length": 3,
+    "checkpoints": 3,
+    "checkpoints_ok": true,
+    "first_bad_id": null,
+    "reason": null
+  }
+}
