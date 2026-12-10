@@ -502,8 +502,14 @@ def test_vectors_file_matches_generator_and_executes():
                     cc.voice_decode(case["voice_code"])
 
         elif kind == "merkle":
+            assert case["version"] == case["ver"]
+            assert case["comp_hash"] == case["comp_hash_hex"]
+            assert case["leaf"] == case["leaf_hex"]
+            assert case["proof"] == case["proof_hex"]
+            assert case["root"] == case["root_hex"]
             ct_blob = cc.unb64u(case["ct_blob_b64u"])
             ct_hash = hashlib.sha256(ct_blob).digest()
+            assert ct_hash.hex() == case["ct_hash"] == case["ct_sha256_hex"]
             cur = hashlib.sha256(
                 b"\x00"
                 + cc.aad(case["epoch"], case["center"], case["ver"])
@@ -1092,6 +1098,7 @@ def test_init_status_error_cases_and_expired_bearer(ghost_env):
     )
     assert r_exp.status_code == 401
     assert r_exp.json()["detail"]["error"] == "NOT_AUTHENTICATED"
+    assert auth.verify_bearer(admin["token"])["role"] == "admin"
 
 
 def test_setup_1000_papers_performance(tmp_path, monkeypatch):

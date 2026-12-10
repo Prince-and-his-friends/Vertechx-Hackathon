@@ -104,14 +104,9 @@ def authenticate_user(username: str, password: str) -> dict:
     return {"token": token, "role": row["role"], "expires": expires}
 
 
-def decode_bearer_token(authorization: str | None) -> dict:
-    """Parse and verify Authorization: Bearer <token> header."""
-    if not authorization:
-        raise _auth_error(401, "NOT_AUTHENTICATED", "Missing Authorization header")
-    parts = authorization.split(" ", 1)
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-        raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid Authorization scheme")
-    token = parts[1].strip()
+def verify_bearer(token: str) -> dict:
+    """Verify a raw HMAC-SHA256 bearer token string and return user claims."""
+    token = token.strip()
     if "." not in token:
         raise _auth_error(401, "NOT_AUTHENTICATED", "Malformed bearer token")
     payload_b64, mac_b64 = token.split(".", 1)
@@ -134,6 +129,16 @@ def decode_bearer_token(authorization: str | None) -> dict:
     if expires <= int(time.time()):
         raise _auth_error(401, "NOT_AUTHENTICATED", "Bearer token expired")
     return {"username": username, "role": role, "expires": expires}
+
+
+def decode_bearer_token(authorization: str | None) -> dict:
+    """Parse and verify Authorization: Bearer <token> header."""
+    if not authorization:
+        raise _auth_error(401, "NOT_AUTHENTICATED", "Missing Authorization header")
+    parts = authorization.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid Authorization scheme")
+    return verify_bearer(parts[1])
 
 
 def require_analyst(authorization: str | None = Header(default=None)) -> dict:
