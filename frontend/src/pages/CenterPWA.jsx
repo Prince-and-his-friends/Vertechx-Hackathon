@@ -256,19 +256,33 @@ export default function CenterPWA() {
         if (cancelled) return
 
         const matchingCard = savedCard && Number(savedCard.c) === centerId ? savedCard : null
+        const cardEpoch = matchingCard ? Number(matchingCard.e) : null
+        const matchingPkg =
+          matchingCard && savedPkg && Number(savedPkg.center) === centerId && Number(savedPkg.epoch) === cardEpoch
+            ? savedPkg
+            : null
+        const matchingPins =
+          matchingPkg && savedPins && Number(savedPins.epoch) === cardEpoch ? savedPins : null
+
         setCard(matchingCard)
-        setPins(matchingCard && savedPkg?.center === centerId ? savedPins : null)
-        setPkgBundle(matchingCard && savedPkg?.center === centerId ? savedPkg : null)
+        setPins(matchingPins)
+        setPkgBundle(matchingPkg)
         setReceipts(Array.isArray(savedReceipts) ? savedReceipts : [])
 
-        if (matchingCard && savedPkg?.center === centerId && savedPins) {
-          const check = await verifyPackageSet(savedPkg, savedPins, centerId)
+        if (matchingCard && matchingPkg && matchingPins) {
+          const check = await verifyPackageSet(matchingPkg, matchingPins, centerId)
           if (!cancelled) setPkgCheck(check)
         } else {
           setPkgCheck({ ok: false, rootSigOk: false, rootFpr: '', versionsOk: {}, reason: '' })
         }
 
-        if (matchingCard && savedTimer && Number(savedTimer.center) === centerId && !savedTimer.cleared) {
+        if (
+          matchingCard &&
+          savedTimer &&
+          Number(savedTimer.center) === centerId &&
+          Number(savedTimer.epoch) === cardEpoch &&
+          !savedTimer.cleared
+        ) {
           const reopenTs = Math.floor(Date.now() / 1000)
           const lastCkpt = Math.floor((savedTimer.lastWallMs || savedTimer.unlockWallMs) / 1000)
           const reopenEntry = { ts: reopenTs, last_checkpoint: lastCkpt }
@@ -278,6 +292,7 @@ export default function CenterPWA() {
           }
           const updatedTimer = {
             ...savedTimer,
+            baseMonotonicMs: savedTimer.monotonicAccumMs || 0,
             lastWallMs: Math.max(Date.now(), savedTimer.lastWallMs || 0),
             reopens: [...(savedTimer.reopens || []), reopenEntry],
             clockWarnings,
@@ -427,10 +442,11 @@ export default function CenterPWA() {
 
     setBusy('onboard')
     try {
+      const epochChanged = card && Number(parsed.e) !== Number(card.e)
       await setPinHash(pinInput)
       await saveCenterCard(parsed)
-      if (restoreOpen) {
-        await resetSession()
+      if (restoreOpen || epochChanged) {
+        await Promise.all([resetSession(), savePins(null), savePackage(null)])
         setTimerState(null)
         setReceipts([])
         setPaper(null)
@@ -478,28 +494,39 @@ export default function CenterPWA() {
   const recordUnlockAndRender = async ({ openedPaper, version, codeType, nonceHex }) => {
     const unlockMs = Date.now()
     const unlockSec = Math.floor(unlockMs / 1000)
-    const nextTimer = {
-      epoch: pins.epoch,
-      center: centerId,
-      version,
-      unlockWallMs: unlockMs,
-      unlockEpochSec: unlockSec,
-      baseMonotonicMs: 0,
-      monotonicAccumMs: 0,
-      lastWallMs: unlockMs,
-      reopens: timerState?.reopens || [],
-      clockWarnings: timerState?.clockWarnings || [],
-      seatCount,
-      cleared: false,
-    }
-    const receipt = {
-      nonce: nonceHex,
-      unlock_ts: unlockSec,
-      code_type: codeType,
-      reopens: [],
-      synced: false,
-    }
-    const nextReceipts = [...receipts, receipt]
+    const activeTimer =
+      timerState && !timerState.cleared && Number(timerState.epoch) === Number(pins.epoch)
+        ? timerState
+        : null
+    const nextTimer = activeTimer
+      ? { ...activeTimer, version, seatCount }
+      : {
+          epoch: pins.epoch,
+          center: centerId,
+          version,
+          unlockWallMs: unlockMs,
+          unlockEpochSec: unlockSec,
+          baseMonotonicMs: 0,
+          monotonicAccumMs: 0,
+          lastWallMs: unlockMs,
+          reopens: [],
+          clockWarnings: [],
+          seatCount,
+          cleared: false,
+        }
+    const alreadyLogged = receipts.some((r) => r.nonce === nonceHex)
+    const nextReceipts = alreadyLogged
+      ? receipts
+      : [
+          ...receipts,
+          {
+            nonce: nonceHex,
+            unlock_ts: unlockSec,
+            code_type: codeType,
+            reopens: [],
+            synced: false,
+          },
+        ]
     await Promise.all([saveTimer(nextTimer), saveReceipts(nextReceipts)])
     setTimerState(nextTimer)
     setReceipts(nextReceipts)
@@ -525,6 +552,32 @@ export default function CenterPWA() {
       }
     }
   }
+
+  // Best-effort background receipt sync whenever device returns online
+  useEffect(() => {
+    if (!online || locked || !card || !validCenterId) return undefined
+    if (!receipts.some((r) => !r.synced)) return undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        const clean = receipts.map(({ nonce, unlock_ts, code_type, reopens }) => ({
+          nonce,
+          unlock_ts,
+          code_type,
+          reopens: reopens || [],
+        }))
+        await postReceipts(centerId, clean)
+        const syncedList = receipts.map((r) => ({ ...r, synced: true }))
+        await saveReceipts(syncedList)
+        if (!cancelled) setReceipts(syncedList)
+      } catch {
+        // Retry on next manual sync or online event
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [online, locked, card, validCenterId, centerId, receipts])
 
   const unlockWithToken = async (rawToken, sourceType = 'sms') => {
     setUnlockError(null)
