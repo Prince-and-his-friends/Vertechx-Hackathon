@@ -1,0 +1,1 @@
+"""GHOST PAPER backend package."""

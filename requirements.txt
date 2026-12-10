@@ -1,0 +1,12 @@
+# Python 3.12+ (owner: Bhavaneeth; ask before adding)
+fastapi
+uvicorn[standard]
+pydantic>=2
+cryptography
+numpy
+scikit-learn
+rapidfuzz
+qrcode[pil]
+httpx
+pytest
+# P2 only: pymupdf
