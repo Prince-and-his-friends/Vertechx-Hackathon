@@ -423,8 +423,8 @@
       "ct_blob_b64u": "jlQIfblerk64vjYtviBjPWIxr-DxCDyLEWsC51TwqnzzV_F7Hp3-R2unu4cDEUOegLjOOt2jmkkN_5ShtVTAE2YwH3oyQj_zdvznNjf2JmOTOPspkfWFP71fDj99yH041z2eAGfONP0lZ5hXfO_MPb_uWW1gPstmWKuGFP_ysSipVShhLEhuYERdyQFFAdqGzDzfteVHXJ2kY5ZXHYRK75WwiPxMHwSuKWoTE4yQdQe65SLWTaFFOt0ue5UmASg7S9qtXqxolzGMOjcnuGIsP-I",
       "ct_hash": "2baccd8a7017d13b4d6259d2d62edddf22ae99d615e8632c4acf0125942e6cc8",
       "ct_sha256_hex": "2baccd8a7017d13b4d6259d2d62edddf22ae99d615e8632c4acf0125942e6cc8",
-      "leaf": "3f9553aebef7277fe31aea5e3e3e4ca0cb15a68a1d728bf4c85b9d53e64f609b",
-      "leaf_hex": "3f9553aebef7277fe31aea5e3e3e4ca0cb15a68a1d728bf4c85b9d53e64f609b",
+      "leaf": "979b8d4d8a32c6d865164b68b8a65582de39567151797a31cb6f71ddf34588f8",
+      "leaf_hex": "979b8d4d8a32c6d865164b68b8a65582de39567151797a31cb6f71ddf34588f8",
       "pad_leaf_hex": "628a32f64d84a1a7dac53b5df44cceae494395547bd0c3e7fdf963fdb1ecadfd",
       "proof": [
         "ddde67e69c4c047d255686434037dab880c8552ddbdccd760c8fdf822dea590b",

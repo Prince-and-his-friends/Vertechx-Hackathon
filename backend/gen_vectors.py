@@ -359,6 +359,7 @@ def generate_vectors() -> dict:
 
     tampered_ct_blob = _flip_byte(target_ct_blob, 0)
     tampered_ct_hash = hashlib.sha256(tampered_ct_blob).digest()
+    tampered_leaf = _merkle_leaf(epoch, target_c, target_v, target_comp, tampered_ct_hash)
     case_merkle_fail = {
         **case_merkle,
         "name": "merkle_tampered_ct",
@@ -367,6 +368,8 @@ def generate_vectors() -> dict:
         "ct_blob_b64u": cc.b64u(tampered_ct_blob),
         "ct_hash": tampered_ct_hash.hex(),
         "ct_sha256_hex": tampered_ct_hash.hex(),
+        "leaf": tampered_leaf.hex(),
+        "leaf_hex": tampered_leaf.hex(),
     }
 
     # Shamir 3-of-5 case over p = 2^521 - 1.
