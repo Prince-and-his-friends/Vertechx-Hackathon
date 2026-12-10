@@ -56,6 +56,7 @@ import { Modal } from '../components/Modal.jsx';
 import { NavShell } from '../components/NavShell.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
 import { Skeleton } from '../components/Skeleton.jsx';
+import { StatePipeline } from '../components/StatePipeline.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 
 export default function HQDashboard() {
@@ -198,7 +199,7 @@ export default function HQDashboard() {
     try {
       const res = await resetSystem('soft');
       setSetupFeedback(`Soft reset complete — returned to ${res.state} (T0 preserved).`);
-      await refreshStatus();
+      await Promise.all([refreshStatus(), loadStaticData()]);
     } catch (err) {
       setError(err);
     } finally {
@@ -452,6 +453,7 @@ export default function HQDashboard() {
               </div>
             </div>
           )}
+          {status?.state && <StatePipeline currentState={status.state} />}
         </GlassCard>
 
         {!isAdmin && (
@@ -726,27 +728,57 @@ export default function HQDashboard() {
             }
           >
             {irtChartData.length > 0 ? (
-              <div style={{ width: '100%', height: 260 }}>
-                <ResponsiveContainer>
-                  <LineChart data={irtChartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
-                    <CartesianGrid stroke="rgba(56,189,248,0.12)" strokeDasharray="3 3" />
-                    <XAxis dataKey="theta" stroke="#94a3b8" fontSize={12} />
-                    <YAxis stroke="#94a3b8" fontSize={12} domain={['auto', 'auto']} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0b1120',
-                        border: '1px solid rgba(34,211,238,0.4)',
-                        borderRadius: 10,
-                        fontSize: 12,
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Line type="monotone" dataKey="v1Min" name="v1 Min" stroke="#22d3ee" strokeWidth={2} />
-                    <Line type="monotone" dataKey="v1Max" name="v1 Max" stroke="#38bdf8" strokeWidth={2} strokeDasharray="4 2" />
-                    <Line type="monotone" dataKey="v2Min" name="v2 Min" stroke="#8b5cf6" strokeWidth={2} />
-                    <Line type="monotone" dataKey="v2Max" name="v2 Max" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 2" />
-                  </LineChart>
-                </ResponsiveContainer>
+              <div className="stack-md">
+                <div style={{ width: '100%', height: 220 }}>
+                  <ResponsiveContainer>
+                    <LineChart data={irtChartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
+                      <CartesianGrid stroke="rgba(56,189,248,0.12)" strokeDasharray="3 3" />
+                      <XAxis dataKey="theta" stroke="#94a3b8" fontSize={12} />
+                      <YAxis stroke="#94a3b8" fontSize={12} domain={['auto', 'auto']} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0b1120',
+                          border: '1px solid rgba(34,211,238,0.4)',
+                          borderRadius: 10,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Line type="monotone" dataKey="v1Min" name="v1 Min" stroke="#22d3ee" strokeWidth={2} />
+                      <Line type="monotone" dataKey="v1Max" name="v1 Max" stroke="#38bdf8" strokeWidth={2} strokeDasharray="4 2" />
+                      <Line type="monotone" dataKey="v2Min" name="v2 Min" stroke="#8b5cf6" strokeWidth={2} />
+                      <Line type="monotone" dataKey="v2Max" name="v2 Max" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 2" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="table-wrap">
+                  <table className="hud-table">
+                    <thead>
+                      <tr>
+                        <th>Ability</th>
+                        <th>v1 Range</th>
+                        <th>v1 Spread</th>
+                        <th>v2 Range</th>
+                        <th>v2 Spread</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {irtChartData.map((row) => (
+                        <tr key={row.theta}>
+                          <td className="font-mono">{row.theta}</td>
+                          <td className="font-mono">{row.v1Min.toFixed(2)}–{row.v1Max.toFixed(2)}</td>
+                          <td className="font-mono" style={{ color: row.v1Spread <= 0.5 ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>
+                            {row.v1Spread.toFixed(2)}
+                          </td>
+                          <td className="font-mono">{row.v2Min.toFixed(2)}–{row.v2Max.toFixed(2)}</td>
+                          <td className="font-mono" style={{ color: row.v2Spread <= 0.5 ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>
+                            {row.v2Spread.toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ) : (
               <Skeleton lines={4} height={24} />

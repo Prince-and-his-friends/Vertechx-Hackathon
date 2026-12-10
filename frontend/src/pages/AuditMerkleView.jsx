@@ -86,6 +86,16 @@ export default function AuditMerkleView() {
     };
   }, [hasAnalyst]);
 
+  const refreshAudit = useCallback(async () => {
+    if (!hasAnalyst) return;
+    try {
+      const data = await getAuditLog(200);
+      setAuditLog(data);
+    } catch (err) {
+      setError(err);
+    }
+  }, [hasAnalyst]);
+
   const handleVerifyChain = async () => {
     setBusyVerify(true);
     setError(null);
@@ -239,6 +249,19 @@ export default function AuditMerkleView() {
                     </div>
                   );
                 })}
+                <div className={`merkle-step ${proof.ok ? 'ok' : 'bad'}`}>
+                  <div className="row-wrap">
+                    {proof.ok ? (
+                      <CheckCircle2 size={15} style={{ color: 'var(--green)' }} />
+                    ) : (
+                      <XCircle size={15} style={{ color: 'var(--red)' }} />
+                    )}
+                    <span className="font-mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--cyan)' }}>
+                      Anchored Root
+                    </span>
+                  </div>
+                  <HashText value={proof.root} />
+                </div>
               </div>
             </div>
           ) : (
@@ -259,14 +282,24 @@ export default function AuditMerkleView() {
           subtitle="SHA-256 linked audit ledger with Ed25519 AuditKey checkpoints"
           icon={ScrollText}
           actions={
-            <button
-              type="button"
-              className="btn btn-success btn-sm"
-              disabled={!hasAnalyst || busyVerify}
-              onClick={handleVerifyChain}
-            >
-              <ShieldCheck size={14} /> {busyVerify ? 'Verifying…' : 'Verify chain'}
-            </button>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!hasAnalyst}
+                onClick={refreshAudit}
+              >
+                Refresh log
+              </button>
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                disabled={!hasAnalyst || busyVerify}
+                onClick={handleVerifyChain}
+              >
+                <ShieldCheck size={14} /> {busyVerify ? 'Verifying…' : 'Verify chain'}
+              </button>
+            </div>
           }
         >
           <div className="stack-md">

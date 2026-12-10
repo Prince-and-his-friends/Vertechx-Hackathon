@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 
 // Minimal sessionStorage polyfill for Node test environment
@@ -169,4 +171,33 @@ test('fairness, anchor, merkle 10-hash proof, close-exam, and audit verify match
   expect(audit.ok).toBe(true);
   expect(typeof audit.checkpoints_ok).toBe('boolean');
   expect(audit.checkpoints_ok).toBe(true);
+});
+
+test('health, soft reset preserves t0, P2 timelock demo, and snapshot JSON match contract', async () => {
+  api.setMockModePreference(true);
+  const h = await api.health();
+  expect(h.status).toBe('ok');
+
+  const before = await api.getStatus();
+  const soft = await api.resetSystem('soft');
+  expect(soft.state).toBe('MERKLE_ANCHORED');
+  expect(soft.t0).toBe(before.t0);
+
+  // P2 timelock endpoints
+  const demo = await api.createTimelockDemo('ASTRA-CHECK');
+  expect(demo.id).toBeTruthy();
+  const poll = await api.getTimelockDemo(demo.id);
+  expect(['locked', 'open']).toContain(poll.status);
+  const beacon = await api.submitBeacon(demo.round, 'deadbeef');
+  expect(beacon.ok).toBe(true);
+
+  // Static snapshot matches required HQ fields
+  const snapPath = resolve(process.cwd(), 'public', 'snapshot', 'hq.json');
+  const snap = JSON.parse(readFileSync(snapPath, 'utf-8'));
+  expect(snap.status.threshold).toBe(3);
+  expect(snap.fairness.constraints.papers).toBe(1000);
+  expect(snap.anchor.sign_fpr).toBeTruthy();
+  expect(snap.codes.bytes).toBe(116);
+  expect(snap.codes.chars).toBe(155);
+  expect(snap.codes.voice_chars).toBe(36);
 });

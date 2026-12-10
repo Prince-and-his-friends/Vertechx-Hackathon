@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertOctagon,
   CheckCircle2,
@@ -137,6 +138,13 @@ export default function ForensicsLab() {
         </div>
 
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
+        {error?.code === 'ARCHIVE_CLOSED' && (
+          <div className="row-wrap">
+            <Link to="/trustee" className="btn btn-sm btn-violet">
+              Open Trustee Portal to collect 3/5 archive shares →
+            </Link>
+          </div>
+        )}
 
         {!hasAnalyst && (
           <AuthGate
@@ -411,6 +419,53 @@ export default function ForensicsLab() {
                 </div>
               </GlassCard>
             </div>
+
+            {Array.isArray(report.matches) && report.matches.length > 0 && (
+              <GlassCard
+                title="Question Match Telemetry"
+                subtitle="Per-item bank match score and observed option-permutation watermark index"
+              >
+                <div className="table-wrap">
+                  <table className="hud-table">
+                    <thead>
+                      <tr>
+                        <th>Leak Pos</th>
+                        <th>Question ID</th>
+                        <th>Classification</th>
+                        <th>Match Score</th>
+                        <th>Observed Perm</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.matches.map((m, idx) => (
+                        <tr key={`${m.leak_pos}-${idx}`}>
+                          <td className="font-mono">#{m.leak_pos}</td>
+                          <td className="font-mono">{m.q_id ?? '—'}</td>
+                          <td>
+                            <StatusBadge
+                              label={m.kind}
+                              tone={
+                                m.kind === 'exact'
+                                  ? 'green'
+                                  : m.kind === 'altered'
+                                    ? 'amber'
+                                    : 'red'
+                              }
+                            />
+                          </td>
+                          <td className="font-mono">{Number(m.score ?? 0).toFixed(2)}</td>
+                          <td className="font-mono">
+                            {m.observed_perm !== null && m.observed_perm !== undefined
+                              ? `P${m.observed_perm}`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </GlassCard>
+            )}
           </div>
         )}
       </div>

@@ -203,9 +203,9 @@ export default function TrusteePortal() {
     setNotice('Trustee card cleared from this device.');
   };
 
-  const handleLoadMockCard = async () => {
+  const handleLoadMockCard = async (forcedIndex) => {
     const epoch = status?.epoch || 7;
-    const sampleIndex = ((status?.quorum?.release || 0) % 5) + 1;
+    const sampleIndex = forcedIndex || ((status?.quorum?.release || 0) % 5) + 1;
     const sample = {
       t: 'trustee',
       e: epoch,
@@ -313,6 +313,14 @@ export default function TrusteePortal() {
     >
       <div className="trustee-container stack-md">
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
+        {epochMismatch && (
+          <ErrorBanner
+            error={{
+              code: 'OLD_CARD',
+              message: `Old card: stored card is for epoch ${card.e}, but active epoch is ${status.epoch}. Forget this card and scan a new one.`,
+            }}
+          />
+        )}
 
         {notice && (
           <div className="banner banner-success">
@@ -352,6 +360,25 @@ export default function TrusteePortal() {
                   <RefreshCw size={14} /> Refresh status
                 </button>
               </div>
+              {isMockMode() && (
+                <div className="stack-sm">
+                  <span style={{ fontSize: 11, color: 'var(--amber-bright)' }}>
+                    Demo mock helper — switch trustee identity to test 3/3 quorum:
+                  </span>
+                  <div className="row-wrap">
+                    {[1, 2, 3, 4, 5].map((idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`btn btn-sm ${Number(card.i) === idx ? 'btn-primary' : 'btn-amber'}`}
+                        onClick={() => handleLoadMockCard(idx)}
+                      >
+                        T{idx}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="stack-md">
@@ -394,7 +421,7 @@ export default function TrusteePortal() {
                     <button
                       type="button"
                       className="btn btn-sm btn-amber"
-                      onClick={handleLoadMockCard}
+                      onClick={() => handleLoadMockCard()}
                     >
                       Demo: Load Mock Trustee Card
                     </button>
