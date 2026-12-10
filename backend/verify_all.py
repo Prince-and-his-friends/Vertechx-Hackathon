@@ -155,7 +155,12 @@ def main() -> int:
                     for v_str in ("1", "2"):
                         for theta_key in ("-1", "0", "1"):
                             assert fairness["versions"][v_str]["theta"][theta_key]["spread"] <= 0.5
-                    sens_note = "sensitivity: NOT VERIFIED (P2)" if fairness.get("sensitivity") is None else f"sensitivity runs={fairness['sensitivity'].get('runs')}"
+                    sens = fairness.get("sensitivity")
+                    sens_note = (
+                        "sensitivity: NOT VERIFIED (P2)"
+                        if sens is None
+                        else f"sensitivity runs={sens.get('runs')}, worst={sens.get('worst')}"
+                    )
                     rec(2, "PASS", f"2. IRT spread <= 0.5 at theta -1/0/+1 per version ({sens_note})")
                 except Exception as exc:
                     rec(2, "FAIL", "2. IRT spread <= 0.5 at theta -1/0/+1 per version", str(exc))
@@ -472,7 +477,8 @@ def main() -> int:
                 except Exception as exc:
                     rec(10, "FAIL", "10. Audit chain: edit / delete / reorder detected; checkpoints verify across runs", str(exc))
 
-                # 13. Wrong AuthKey rejected; old-epoch card cannot sync after hard reset
+                # 13. Wrong AuthKey rejected; old-epoch card cannot sync after hard reset (+ verify v2 switch while armed on epoch 2)
+                v2_armed_switch_ok = False
                 try:
                     wrong_seed = cc.b64u(b"\x55" * 32)
                     bad_hdr = _signed_headers(client, "center:1", wrong_seed, "GET", "/api/centers/1/sync")
@@ -481,12 +487,64 @@ def main() -> int:
 
                     r_hard2 = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
                     assert r_hard2.status_code == 200 and r_hard2.json()["epoch"] == epoch + 1
+                    ep2 = int(r_hard2.json()["epoch"])
+                    t0_ep2 = int(r_hard2.json()["t0"])
                     old_hdr = _signed_headers(client, "center:1", c1_auth_seed, "GET", "/api/centers/1/sync")
                     r_old_sync = client.get("/api/centers/1/sync", headers=old_hdr)
                     assert r_old_sync.status_code == 401 and r_old_sync.json()["detail"]["error"] == "BAD_SIGNATURE"
                     rec(13, "PASS", "13. Wrong AuthKey rejected; old-epoch card cannot sync after hard reset")
+
+                    # Verify v2 switch accepted while QUORUM_ARMED -> releases v2 token after T0
+                    t2_cards = {i: _load_card(artifacts_dir, f"trustee_{i}.json") for i in range(1, 6)}
+                    c2_401 = _load_card(artifacts_dir, "center_401.json")
+                    c2_401_f = cc.unb64u(c2_401["f"])
+                    c2_401_seed = cc.b64u(cc.hkdf(c2_401_f, b"auth", 32))
+                    for tid in (1, 2, 3):
+                        s_body = json.dumps({"kind": "release", "share": t2_cards[tid]["rs"]}, separators=(",", ":")).encode("utf-8")
+                        s_hdr = _signed_headers(client, f"trustee:{tid}", t2_cards[tid]["k"], "POST", f"/api/quorum/{ep2}/shares", s_body)
+                        s_res = client.post(f"/api/quorum/{ep2}/shares", content=s_body, headers={**s_hdr, "Content-Type": "application/json"})
+                        assert s_res.status_code == 200
+                    for idx_t, tid in enumerate((1, 2, 3), start=1):
+                        sw2_body = json.dumps({"epoch": ep2, "revoke": 1, "new": 2}, separators=(",", ":")).encode("utf-8")
+                        sw2_hdr = _signed_headers(client, f"trustee:{tid}", t2_cards[tid]["k"], "POST", "/api/compromise", sw2_body)
+                        sw2_res = client.post("/api/compromise", content=sw2_body, headers={**sw2_hdr, "Content-Type": "application/json"})
+                        assert sw2_res.status_code == 200
+                        if idx_t == 3:
+                            assert sw2_res.json()["switched"] is True and sw2_res.json()["active_version"] == 2
+                    if time.time() < t0_ep2:
+                        time.sleep(max(0.5, t0_ep2 - time.time() + 1.0))
+                    sync2 = client.get(
+                        "/api/centers/401/sync",
+                        headers=_signed_headers(client, "center:401", c2_401_seed, "GET", "/api/centers/401/sync"),
+                    ).json()
+                    pkg2_v2 = next(p for p in sync2["packages"] if p["version"] == 2)
+                    rel2_v2 = client.get(
+                        f"/api/release/{ep2}/401",
+                        headers=_signed_headers(client, "center:401", c2_401_seed, "GET", f"/api/release/{ep2}/401"),
+                    )
+                    assert rel2_v2.status_code == 200 and rel2_v2.json()["version"] == 2
+                    ptok2 = cc.parse_token(cc.unb64u(rel2_v2.json()["token"]))
+                    opened2 = json.loads(
+                        cc.open_paper(
+                            cc.unb64u(pkg2_v2["ct_blob"]),
+                            cc.unb64u(pkg2_v2["wrapped_dek"]),
+                            c2_401_f,
+                            ptok2["seed2"],
+                            ep2,
+                            401,
+                            2,
+                        ).decode("utf-8")
+                    )
+                    assert len(opened2["questions"]) == 90 and opened2["version"] == 2
+                    v2_armed_switch_ok = True
                 except Exception as exc:
-                    rec(13, "FAIL", "13. Wrong AuthKey rejected; old-epoch card cannot sync after hard reset", str(exc))
+                    if 13 not in records:
+                        rec(13, "FAIL", "13. Wrong AuthKey rejected; old-epoch card cannot sync after hard reset", str(exc))
+                    else:
+                        rec(6, "FAIL", "6. 5 shares before T0 refused; tokens after T0; v2 switch rules; token opens after S wiped", f"v2 armed switch failed: {exc}")
+
+                if records.get(6, ("",))[0] == "PASS" and not v2_armed_switch_ok:
+                    rec(6, "FAIL", "6. 5 shares before T0 refused; tokens after T0; v2 switch rules; token opens after S wiped", "v2 armed switch did not pass")
 
                 # 14. Manual checklist
                 rec(14, "NOT VERIFIED", "14. Manual checklist: " + "; ".join(MANUAL_ITEMS), "manual")

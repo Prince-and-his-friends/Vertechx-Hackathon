@@ -25,7 +25,13 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
   - P0 RAM-only 90-question rendering with invigilator seat count & 7-char `seatCode`.
   - P1 180-minute exam timer (`max(wall-clock, monotonic performance.now() deltas)` checkpointed every 10s, backward clock-jump warning, reload reopen logging + PIN lock screen), queued/synced receipts, PIN-protected `"Reset session"`, `"Restore from backup"`, and offline v2 fallback.
 - Added `frontend/src/lib/centerPwa.test.jsx` for SSR render verification of `/center/:id` and invalid center guard.
-- Implemented `backend/verify_all.py` (14-point automated verification runner on fresh temp DB with `T0_DELAY_S=3`).
-- Known limits / cross-team findings:
-  - `backend/verify_all.py` Check #6 fails under `T0_DELAY_S=3` because `backend/setup_ceremony.py` computes `t0 = now + T0_DELAY_S` at Step 3 before sealing 1,000 papers, building presets, and writing 1,005 cards (~8–10s), so `t0` is already in the past when setup returns (`CROSS-TEAM REQUEST -> Zaahid`).
-  - Same honest limits as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; manual phone checks unverified in headless CI).
+- Implemented `backend/verify_all.py` (14-point automated verification runner on fresh temp DB with `T0_DELAY_S=3`, including v2 armed switch + IRT sensitivity reporting).
+- Merged latest teammate updates (`origin/zaahid` `5dd3848` fixing `setup_ceremony.py` `T0` timing & restart recovery, `origin/prince` `b9cacc7` adding IRT sensitivity & parser hardening, `origin/sanmay` `b554dcd` UI polish & expanded tests) with zero conflicts.
+- Test results:
+  - `pytest -q`: `29 passed`
+  - `python -m backend.verify_all`: `PASS 12 / FAIL 0 / NOT VERIFIED 2` (Check #7 `TIMELOCK=off: policy gate`, Check #14 manual phone checklist)
+  - `cd frontend && npm test`: `17 passed` (`4` test files)
+  - `cd frontend && npm run build`: passed (`vite v8.4.2`, `PWA v2.0.0`, 23 precache entries)
+  - `node frontend/scripts/check_vectors.mjs`: `PASS 14 / FAIL 0`
+- Known limits:
+  - Same honest limits as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; manual phone checks in Check #14 pending real-device HTTPS tunnel drill before C4 `main` push).

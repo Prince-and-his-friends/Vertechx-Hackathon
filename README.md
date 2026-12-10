@@ -29,8 +29,8 @@ HTTPS for phones: `cloudflared tunnel --protocol http2 --url http://localhost:80
 |---|---|
 | C0 scaffold | done (`0794e87` on `main`, `bhavaneeth`, `backup`) |
 | C1 vectors | done (`14 / 14` vectors PASS) |
-| C2 first integration | integrated on `bhavaneeth` (pending Zaahid `T0` timing fix for `verify_all` check #6 before tagging `policy-gate` / updating `backup`) |
-| C3 full run | — |
+| C2 first integration | done (`policy-gate` tagged; `pytest` `29/29`, `vitest` `17/17`, `verify_all` `12/12` automated PASS) |
+| C3 full run | automated checks green; manual phone/HTTPS tunnel drill pending |
 | C4 code freeze | — |
 
 ## Honest limits
