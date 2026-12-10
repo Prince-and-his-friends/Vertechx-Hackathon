@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Anchor,
   Camera,
@@ -14,8 +14,10 @@ import {
   getAuditLog,
   getAuthSession,
   getMerkleProof,
+  isMockMode,
   verifyAuditChain,
 } from '../services/api.js';
+import { verifyRootSig } from '../lib/webcrypto.js';
 import { AuthGate } from '../components/AuthGate.jsx';
 import { ErrorBanner } from '../components/ErrorBanner.jsx';
 import { GlassCard } from '../components/GlassCard.jsx';
@@ -40,6 +42,22 @@ export default function AuditMerkleView() {
   const hasAnalyst =
     Boolean(authSession.token) &&
     (authSession.role === 'analyst' || authSession.role === 'admin');
+
+  const rootSigValid = useMemo(() => {
+    if (!anchor?.root || !anchor?.root_sig || !anchor?.sign_pub || snapshotMode || isMockMode()) {
+      return null;
+    }
+    try {
+      return verifyRootSig({
+        rootHex: anchor.root,
+        epoch: anchor.epoch,
+        sigB64: anchor.root_sig,
+        signPubB64: anchor.sign_pub,
+      });
+    } catch {
+      return null;
+    }
+  }, [anchor, snapshotMode]);
 
   const fetchProof = useCallback(async (c = center, v = version) => {
     setBusyProof(true);
@@ -178,6 +196,12 @@ export default function AuditMerkleView() {
           icon={Anchor}
           actions={
             <div className="row-wrap">
+              {rootSigValid !== null && (
+                <StatusBadge
+                  label={rootSigValid ? 'Root Sig Valid (Ed25519)' : 'Root Sig Invalid'}
+                  tone={rootSigValid ? 'green' : 'red'}
+                />
+              )}
               <button type="button" className="btn btn-sm btn-ghost" onClick={handleLoadSnapshot}>
                 <Camera size={14} /> Load pre-computed snapshot
               </button>
