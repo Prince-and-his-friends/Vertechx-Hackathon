@@ -478,6 +478,41 @@ def validate_all(
     }
 
 
+def irt_sensitivity(
+    bank: list[dict],
+    papers: dict[tuple[int, int], list[tuple[int, int]]],
+    runs: int = 20,
+    seed: int = 1,
+) -> dict[str, Any]:
+    """Perturb every question b by Uniform(-0.5, +0.5) over `runs` trials; report worst spread per theta."""
+    max_qid = max(int(q["id"]) for q in bank)
+    b_base = np.zeros(max_qid + 1, dtype=np.float64)
+    for q in bank:
+        b_base[int(q["id"])] = float(q["difficulty"]) - 3.0
+
+    # Build 500x90 q_id index matrices for v1 and v2
+    idx_v1 = np.array([[qid for qid, _ in papers[(c, 1)]] for c in range(1, 501)], dtype=np.int64)
+    idx_v2 = np.array([[qid for qid, _ in papers[(c, 2)]] for c in range(1, 501)], dtype=np.int64)
+
+    rng = np.random.default_rng(seed)
+    worst = {"-1": 0.0, "0": 0.0, "1": 0.0}
+
+    for _ in range(runs):
+        b_noisy = b_base + rng.uniform(-0.5, 0.5, size=b_base.shape)
+        for theta in THETAS:
+            t_key = str(int(theta))
+            for idx_mat in (idx_v1, idx_v2):
+                scores = (1.0 / (1.0 + np.exp(-(theta - b_noisy[idx_mat])))).sum(axis=1)
+                spread = float(scores.max() - scores.min())
+                if spread > worst[t_key]:
+                    worst[t_key] = spread
+
+    return {
+        "worst": {k: round(v, 4) for k, v in worst.items()},
+        "runs": runs,
+    }
+
+
 def generate_papers(
     bank: list[dict],
     epoch: int,
@@ -516,6 +551,7 @@ def generate_papers(
             ]
 
     val = validate_all(bank, papers, epoch, wk)
+    sensitivity = irt_sensitivity(bank, papers, runs=20, seed=epoch)
 
     fairness_report = {
         "epoch": epoch,
@@ -538,7 +574,7 @@ def generate_papers(
             "groups_disjoint": val["groups_disjoint"],
         },
         "setter_exposure": val["setter_exposure"],
-        "sensitivity": None,
+        "sensitivity": sensitivity,
     }
     return papers, fairness_report
 
