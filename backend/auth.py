@@ -75,6 +75,16 @@ def ensure_users() -> None:
                 )
 
 
+def create_bearer_token(
+    username: str, role: str, *, ttl_s: int = BEARER_TTL_S
+) -> tuple[str, int]:
+    """Create an HMAC-SHA256 bearer token and its expiration timestamp."""
+    expires = int(time.time()) + ttl_s
+    payload = f"{role}|{username}|{expires}".encode("utf-8")
+    mac = hmac.new(_TOKEN_SECRET, payload, hashlib.sha256).digest()
+    return f"{cc.b64u(payload)}.{cc.b64u(mac)}", expires
+
+
 def authenticate_user(username: str, password: str) -> dict:
     """Validate credentials and issue an 8-hour HMAC-SHA256 bearer token."""
     ensure_users()
@@ -90,10 +100,7 @@ def authenticate_user(username: str, password: str) -> dict:
     if row is None or not verify_password(password, row["scrypt_hash"]):
         raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid username or password")
 
-    expires = int(time.time()) + BEARER_TTL_S
-    payload = f"{row['role']}|{row['username']}|{expires}".encode("utf-8")
-    mac = hmac.new(_TOKEN_SECRET, payload, hashlib.sha256).digest()
-    token = f"{cc.b64u(payload)}.{cc.b64u(mac)}"
+    token, expires = create_bearer_token(row["username"], row["role"])
     return {"token": token, "role": row["role"], "expires": expires}
 
 

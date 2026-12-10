@@ -9,66 +9,36 @@ from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
 
 from backend import auth
 from backend import crypto_core as cc
 from backend import database as db
 from backend import session_state as ss
 from backend import timelock as tl
+from shared.schemas import (
+    ArchiveCloseResponse,
+    BeaconRequest,
+    BeaconResponse,
+    ChallengeResponse,
+    CodesResponse,
+    CompromiseRequest,
+    CompromiseResponse,
+    ReceiptsRequest,
+    ReceiptsResponse,
+    ReleaseResponse,
+    ShareRequest,
+    ShareResponse,
+    StatusResponse,
+    SyncResponse,
+    TimelockDemoRequest,
+    TimelockDemoResponse,
+    TimelockDemoStatus,
+)
 
 try:
     from backend import audit_logger, forensics  # type: ignore[import-not-found]
 except ImportError:  # C0 stubs not merged yet
     audit_logger = forensics = None  # type: ignore[assignment]
-
-try:
-    from shared import schemas as _schemas  # type: ignore[import-not-found]
-except ImportError:
-    _schemas = None
-
-
-class _ShareBodyFallback(BaseModel):
-    kind: Literal["release", "archive"]
-    share: str
-
-
-class _CompromiseBodyFallback(BaseModel):
-    epoch: int
-    revoke: int = 1
-    new: int = 2
-
-
-class _ReopenEntryFallback(BaseModel):
-    ts: int
-    last_checkpoint: int = 0
-
-
-class _ReceiptEntryFallback(BaseModel):
-    nonce: str
-    unlock_ts: int
-    code_type: Literal["qr", "sms", "voice", "online"]
-    reopens: list[_ReopenEntryFallback] = Field(default_factory=list)
-
-
-class _ReceiptsBodyFallback(BaseModel):
-    receipts: list[_ReceiptEntryFallback]
-
-
-class _TimelockDemoBodyFallback(BaseModel):
-    text: str = Field(..., min_length=1, max_length=64)
-
-
-class _BeaconBodyFallback(BaseModel):
-    round: int
-    signature: str
-
-
-ShareBody = getattr(_schemas, "ShareRequest", None) or _ShareBodyFallback
-CompromiseBody = getattr(_schemas, "CompromiseRequest", None) or _CompromiseBodyFallback
-ReceiptsBody = getattr(_schemas, "ReceiptsRequest", None) or _ReceiptsBodyFallback
-TimelockDemoBody = getattr(_schemas, "TimelockDemoRequest", None) or _TimelockDemoBodyFallback
-BeaconBody = getattr(_schemas, "BeaconRequest", None) or _BeaconBodyFallback
 
 router = APIRouter()
 
@@ -193,13 +163,13 @@ def maybe_release() -> bool:
         return True
 
 
-@router.get("/challenge")
+@router.get("/challenge", response_model=ChallengeResponse)
 def get_challenge() -> dict:
     """Issue a one-time 32-byte hex challenge nonce valid for 120 seconds."""
     return {"nonce": ss.issue_challenge(120), "expires_in": 120}
 
 
-@router.get("/status")
+@router.get("/status", response_model=StatusResponse)
 def get_status() -> dict:
     """Return current election/ceremony state, triggering release if T0 has passed."""
     maybe_release()
@@ -229,7 +199,7 @@ def get_status() -> dict:
     }
 
 
-@router.get("/centers/{c}/sync")
+@router.get("/centers/{c}/sync", response_model=SyncResponse)
 def center_sync(
     c: int,
     verified_c: int = Depends(auth.require_center_path),
@@ -302,10 +272,10 @@ def center_sync(
     }
 
 
-@router.post("/quorum/{epoch}/shares")
+@router.post("/quorum/{epoch}/shares", response_model=ShareResponse)
 def submit_quorum_share(
     epoch: int,
-    body: ShareBody,
+    body: ShareRequest,
     trustee_id: int = Depends(auth.require_trustee),
     x_ghost_sig: str = Header(..., alias="X-Ghost-Sig"),
 ) -> dict:
@@ -524,9 +494,9 @@ def submit_quorum_share(
         }
 
 
-@router.post("/compromise")
+@router.post("/compromise", response_model=CompromiseResponse)
 def submit_compromise_switch(
-    body: CompromiseBody,
+    body: CompromiseRequest,
     trustee_id: int = Depends(auth.require_trustee),
     x_ghost_sig: str = Header(..., alias="X-Ghost-Sig"),
 ) -> dict:
@@ -652,7 +622,7 @@ def _fetch_release_row(epoch: int, c: int) -> tuple[dict[str, Any], Any]:
         conn.close()
 
 
-@router.get("/release/{epoch}/{c}")
+@router.get("/release/{epoch}/{c}", response_model=ReleaseResponse)
 def get_center_release_token(
     epoch: int,
     c: int,
@@ -670,7 +640,7 @@ def get_center_release_token(
     }
 
 
-@router.get("/release/{epoch}/{c}/codes")
+@router.get("/release/{epoch}/{c}/codes", response_model=CodesResponse)
 def get_admin_release_codes(
     epoch: int,
     c: int,
@@ -692,9 +662,9 @@ def get_admin_release_codes(
     }
 
 
-@router.post("/receipts")
+@router.post("/receipts", response_model=ReceiptsResponse)
 def post_receipts(
-    body: ReceiptsBody,
+    body: ReceiptsRequest,
     center_id: int = Depends(auth.require_center_self),
 ) -> dict:
     """Store center unlock and reopen receipts."""
@@ -739,7 +709,7 @@ def post_receipts(
     return {"stored": len(body.receipts)}
 
 
-@router.post("/archive/close")
+@router.post("/archive/close", response_model=ArchiveCloseResponse)
 def close_archive_endpoint(_admin: dict = Depends(auth.require_admin)) -> dict:
     """Wipe A and opened archive from RAM."""
     ss.close_archive()
@@ -753,9 +723,9 @@ def close_archive_endpoint(_admin: dict = Depends(auth.require_admin)) -> dict:
 # --- P2 only endpoints (404 while TIMELOCK=off) ---
 
 
-@router.post("/timelock/demo")
+@router.post("/timelock/demo", response_model=TimelockDemoResponse)
 def create_timelock_demo(
-    body: TimelockDemoBody,
+    body: TimelockDemoRequest,
     _admin: dict = Depends(auth.require_admin),
 ) -> dict:
     if not tl.is_enabled():
@@ -774,7 +744,7 @@ def create_timelock_demo(
     return {"id": demo_id, "round": target_round, "unlock_at": unlock_at}
 
 
-@router.get("/timelock/demo/{demo_id}")
+@router.get("/timelock/demo/{demo_id}", response_model=TimelockDemoStatus)
 def get_timelock_demo(
     demo_id: str,
     _admin: dict = Depends(auth.require_admin),
@@ -793,9 +763,9 @@ def get_timelock_demo(
     }
 
 
-@router.post("/beacon")
+@router.post("/beacon", response_model=BeaconResponse)
 def post_beacon(
-    body: BeaconBody,
+    body: BeaconRequest,
     _admin: dict = Depends(auth.require_admin),
 ) -> dict:
     if not tl.is_enabled():

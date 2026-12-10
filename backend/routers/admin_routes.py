@@ -5,30 +5,24 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
 
 from backend import auth
 from backend import database as db
 from backend import session_state as ss
 from backend import setup_ceremony
 from backend.routers import release_routes
+from shared.schemas import (
+    AnchorRefRequest,
+    AnchorRefResponse,
+    AuditDoneResponse,
+    CloseExamResponse,
+    ResetResponse,
+)
 
 try:
     from backend import audit_logger, forensics  # type: ignore[import-not-found]
 except ImportError:  # C0 stubs not merged yet
     audit_logger = forensics = None  # type: ignore[assignment]
-
-try:
-    from shared import schemas as _schemas  # type: ignore[import-not-found]
-except ImportError:
-    _schemas = None
-
-
-class _AnchorRefFallback(BaseModel):
-    url: str = Field(..., min_length=1)
-
-
-AnchorRefBody = getattr(_schemas, "AnchorRefRequest", None) or _AnchorRefFallback
 
 router = APIRouter()
 
@@ -47,7 +41,7 @@ def _err(status: int, code: str, message: str, **extra: Any) -> HTTPException:
     return HTTPException(status_code=status, detail=detail)
 
 
-@router.post("/admin/reset")
+@router.post("/admin/reset", response_model=ResetResponse)
 def admin_reset(
     mode: str = Query("soft"),
     _admin: dict = Depends(auth.require_admin),
@@ -108,7 +102,7 @@ def admin_reset(
     return {"state": res["state"], "epoch": res["epoch"], "t0": res["t0"]}
 
 
-@router.post("/admin/close-exam")
+@router.post("/admin/close-exam", response_model=CloseExamResponse)
 def admin_close_exam(_admin: dict = Depends(auth.require_admin)) -> dict:
     """Transition state from RELEASE_OPEN to EXAM_CLOSED with audit checkpoint."""
     release_routes.maybe_release()
@@ -131,7 +125,7 @@ def admin_close_exam(_admin: dict = Depends(auth.require_admin)) -> dict:
     return {"state": "EXAM_CLOSED", "chain_head": chain_head}
 
 
-@router.post("/admin/audit-done")
+@router.post("/admin/audit-done", response_model=AuditDoneResponse)
 def admin_audit_done(_admin: dict = Depends(auth.require_admin)) -> dict:
     """Transition state from EXAM_CLOSED to AUDIT_DONE with audit checkpoint."""
     with db.write() as conn:
@@ -152,12 +146,14 @@ def admin_audit_done(_admin: dict = Depends(auth.require_admin)) -> dict:
     return {"state": "AUDIT_DONE"}
 
 
-@router.post("/admin/anchor-ref")
+@router.post("/admin/anchor-ref", response_model=AnchorRefResponse)
 def admin_anchor_ref(
-    body: AnchorRefBody,
+    body: AnchorRefRequest,
     _admin: dict = Depends(auth.require_admin),
 ) -> dict:
     """Persist external anchor reference (public Gist URL) for current epoch."""
+    if not body.url.strip():
+        raise _err(422, "BAD_INPUT", "Anchor URL must not be empty")
     with db.write() as conn:
         state = db.get_meta("state", conn) or "INIT"
         if state not in POST_ANCHOR_STATES:

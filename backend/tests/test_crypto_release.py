@@ -12,16 +12,16 @@ from pathlib import Path
 
 import pytest
 from cryptography.exceptions import InvalidTag
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend import auth
 from backend import crypto_core as cc
 from backend import database as db
 from backend import gen_vectors
+from backend import main as backend_main
 from backend import session_state as ss
 from backend import setup_ceremony
-from backend.routers import admin_routes, auth_routes, release_routes
+from backend.routers import admin_routes, release_routes
 
 
 def _flip_byte(data: bytes, index: int) -> bytes:
@@ -216,17 +216,13 @@ def ghost_env(tmp_path, monkeypatch):
 
     ss.reset_all(clear_challenges=True)
 
-    app = FastAPI()
-    app.include_router(auth_routes.router, prefix="/api")
-    app.include_router(release_routes.router, prefix="/api")
-    app.include_router(admin_routes.router, prefix="/api")
-
-    with TestClient(app) as client:
+    with TestClient(backend_main.app) as client:
         yield {
             "client": client,
             "db_path": db_file,
             "artifacts_dir": artifacts_dir,
             "monkeypatch": monkeypatch,
+            "paper_engine": pe,
         }
     ss.reset_all(clear_challenges=True)
 
@@ -1045,6 +1041,57 @@ def test_v2_switch_archive_quorum_receipts_and_reset_hygiene(ghost_env):
     hard2 = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
     assert hard2.status_code == 200
     assert hard2.json()["epoch"] == epoch + 1
+
+
+def test_init_status_error_cases_and_expired_bearer(ghost_env):
+    client = ghost_env["client"]
+    monkeypatch = ghost_env["monkeypatch"]
+
+    # Health and initial INIT status before setup.
+    assert client.get("/api/health").json() == {"ok": True}
+    init_st = client.get("/api/status")
+    assert init_st.status_code == 200
+    assert init_st.json()["state"] == "INIT"
+    assert init_st.json()["epoch"] == 0
+
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    # Invalid reset mode -> 422 BAD_INPUT.
+    bad_mode = client.post("/api/admin/reset?mode=invalid", headers=adm_hdr)
+    assert bad_mode.status_code == 422
+    assert bad_mode.json()["detail"]["error"] == "BAD_INPUT"
+
+    # Soft reset before MERKLE_ANCHORED -> 409 WRONG_STATE.
+    early_soft = client.post("/api/admin/reset?mode=soft", headers=adm_hdr)
+    assert early_soft.status_code == 409
+    assert early_soft.json()["detail"]["error"] == "WRONG_STATE"
+
+    # Empty anchor-ref URL -> 422 BAD_INPUT.
+    empty_ref = client.post(
+        "/api/admin/anchor-ref", json={"url": "   "}, headers=adm_hdr
+    )
+    assert empty_ref.status_code == 422
+    assert empty_ref.json()["detail"]["error"] == "BAD_INPUT"
+
+    # Hard reset constraint failure -> 500 CONSTRAINT_FAILED and clean DB rollback.
+    def _fail_papers(bank, epoch, wk):
+        raise ValueError("IRT spread exceeded 0.5")
+
+    monkeypatch.setattr(ghost_env["paper_engine"], "generate_papers", _fail_papers)
+    fail_hard = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert fail_hard.status_code == 500
+    assert fail_hard.json()["detail"]["error"] == "CONSTRAINT_FAILED"
+    assert client.get("/api/status").json()["state"] == "INIT"
+
+    # Expired bearer token -> 401 NOT_AUTHENTICATED.
+    exp_tok, _ = auth.create_bearer_token("admin", "admin", ttl_s=-10)
+    r_exp = client.post(
+        "/api/admin/reset?mode=hard",
+        headers={"Authorization": f"Bearer {exp_tok}"},
+    )
+    assert r_exp.status_code == 401
+    assert r_exp.json()["detail"]["error"] == "NOT_AUTHENTICATED"
 
 
 def test_setup_1000_papers_performance(tmp_path, monkeypatch):
