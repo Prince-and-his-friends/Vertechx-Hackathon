@@ -806,6 +806,8 @@ def create_timelock_demo(
     unlock_at = tl.round_unlock_time(target_round)
     ct_t = tl.encrypt(body.text.encode("utf-8"), target_round)
     demo_id = hashlib.sha256(f"{unlock_at}:{target_round}:{ct_t}".encode("utf-8")).hexdigest()[:16]
+    while len(_DEMO_ITEMS) >= 200:
+        _DEMO_ITEMS.pop(next(iter(_DEMO_ITEMS)))
     _DEMO_ITEMS[demo_id] = {
         "round": target_round,
         "unlock_at": unlock_at,

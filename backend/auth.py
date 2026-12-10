@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 
 from fastapi import Header, HTTPException, Request
@@ -56,6 +57,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 def ensure_users() -> None:
     """Seed admin and analyst accounts on first run if absent in DB."""
+    inserted = False
     with db.write() as conn:
         for username, role, env_key in (
             ("admin", "admin", "ADMIN_PASSWORD"),
@@ -65,6 +67,7 @@ def ensure_users() -> None:
                 "SELECT username FROM users WHERE username = ?", (username,)
             ).fetchone()
             if row is None:
+                inserted = True
                 pw = db.get_setting(env_key)
                 if not pw:
                     pw = secrets.token_urlsafe(16)
@@ -73,6 +76,8 @@ def ensure_users() -> None:
                     "INSERT INTO users (username, role, scrypt_hash) VALUES (?, ?, ?)",
                     (username, role, hash_password(pw)),
                 )
+    if inserted:
+        clear_login_throttle()
 
 
 def create_bearer_token(
@@ -97,7 +102,11 @@ def authenticate_user(username: str, password: str) -> dict:
     finally:
         conn.close()
 
-    if row is None or not verify_password(password, row["scrypt_hash"]):
+    if row is None:
+        # Equalize scrypt work for nonexistent usernames.
+        verify_password(password, _dummy_hash())
+        raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid username or password")
+    if not verify_password(password, row["scrypt_hash"]):
         raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid username or password")
 
     token, expires = create_bearer_token(row["username"], row["role"])
@@ -290,3 +299,71 @@ async def require_trustee(
         x_ghost_sig,
         expected_entity_id=None,
     )
+
+
+LOGIN_MAX_FAILS = 5
+_LOCK_BASE_S = 30
+_LOCK_MAX_S = 300
+_WINDOW_S = 900
+_throttle: dict[str, dict[str, float | int]] = {}
+_throttle_mx = threading.Lock()
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_hash() -> str:
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+    return _DUMMY_HASH
+
+
+def clear_login_throttle() -> None:
+    """Reset in-memory login throttle state (used on fresh DB seeding / tests)."""
+    with _throttle_mx:
+        _throttle.clear()
+
+
+def login_throttle_key(client_ip: str, username: str) -> str:
+    return f"{client_ip}|{(username or '').strip().lower()[:64]}"
+
+
+def login_throttle_check(key: str) -> None:
+    """Raise 429 RATE_LIMITED while the client+username key is locked out."""
+    now = time.time()
+    with _throttle_mx:
+        st = _throttle.get(key)
+        if st and float(st.get("until", 0)) > now:
+            wait = int(float(st["until"]) - now) + 1
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "error": "RATE_LIMITED",
+                    "message": f"Too many failed sign-in attempts. Try again in {wait} s.",
+                    "retry_after": wait,
+                },
+                headers={"Retry-After": str(wait)},
+            )
+
+
+def login_throttle_fail(key: str) -> None:
+    """Record a failed login attempt and apply exponential backoff past LOGIN_MAX_FAILS."""
+    now = time.time()
+    with _throttle_mx:
+        st = _throttle.get(key)
+        if not st or now - float(st.get("first", now)) > _WINDOW_S:
+            st = {"fails": 0, "first": now, "until": 0}
+        fails = int(st["fails"]) + 1
+        st["fails"] = fails
+        over = fails - LOGIN_MAX_FAILS
+        if over >= 0:
+            st["until"] = now + min(_LOCK_MAX_S, _LOCK_BASE_S * (2**over))
+        _throttle[key] = st
+        if len(_throttle) > 5000:
+            for k in sorted(_throttle, key=lambda k: float(_throttle[k].get("first", 0)))[:1000]:
+                _throttle.pop(k, None)
+
+
+def login_throttle_success(key: str) -> None:
+    """Clear login throttle entry after a successful authentication."""
+    with _throttle_mx:
+        _throttle.pop(key, None)
