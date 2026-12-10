@@ -895,19 +895,49 @@ def make_presets(
         "text": "\n\n".join(blocks),
     })
 
-    # 10. excerpt_3 (P1): 3 reordered questions from center 7 v1, sharing 2 with another paper so NOT High
+    # 10. excerpt_3 (P1): 3 reordered questions from center 7 v1 where max overlap with any other
+    #     paper is <= 2 and exact S_q gap sits strictly in [1.2, TIER_HIGH_GAP - 0.1)
+    other_v1_sets = [
+        {qid for qid, _ in papers[(c_alt, 1)]}
+        for c_alt in range(1, 501)
+        if c_alt != 7
+    ]
+    v1_q_freq: Counter[int] = Counter()
+    for (c_i, v_i), items in papers.items():
+        if v_i == 1:
+            for qid, _ in items:
+                v1_q_freq[qid] += 1
+    q_weight = {qid: math.log(500.0 / max(cnt, 1)) for qid, cnt in v1_q_freq.items()}
+
     best_alt_shared = None
-    for c_alt in range(1, 501):
-        if c_alt == 7:
-            continue
-        alt_set = {qid for qid, _ in papers[(c_alt, 1)]}
+    for alt_set in other_v1_sets:
         shared = [item for item in p7 if item[0] in alt_set]
         unique_to_7 = [item for item in p7 if item[0] not in alt_set]
-        if len(shared) >= 2 and len(unique_to_7) >= 1:
-            best_alt_shared = [shared[0], shared[1], unique_to_7[0]]
+        if len(shared) < 2 or len(unique_to_7) < 1:
+            continue
+        for u_item in unique_to_7:
+            cand_qids = {shared[0][0], shared[1][0], u_item[0]}
+            if any(len(cand_qids & os_set) > 2 for os_set in other_v1_sets):
+                continue
+            s7 = sum(q_weight[q] for q in cand_qids)
+            max_other = max(
+                (sum(q_weight[q] for q in (cand_qids & os_set)) for os_set in other_v1_sets if cand_qids & os_set),
+                default=0.0,
+            )
+            gap_est = s7 - max_other
+            if NEAR_TIE_GAP + 0.2 <= gap_est < TIER_HIGH_GAP - 0.1:
+                best_alt_shared = [shared[0], shared[1], u_item]
+                break
+        if best_alt_shared is not None:
             break
     if best_alt_shared is None:
+        # Fallback: pick any 3 items from p7 with max overlap <= 2 and gap < TIER_HIGH_GAP
         best_alt_shared = p7[:3]
+        for i in range(len(p7) - 2):
+            cand_qids = {p7[i][0], p7[i + 1][0], p7[i + 2][0]}
+            if all(len(cand_qids & os_set) <= 2 for os_set in other_v1_sets):
+                best_alt_shared = [p7[i], p7[i + 1], p7[i + 2]]
+                break
 
     blocks = []
     for idx, (qid, _) in enumerate(best_alt_shared, start=1):

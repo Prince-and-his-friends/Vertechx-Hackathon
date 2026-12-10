@@ -405,10 +405,11 @@ def generate_bank(rng_seed: int = 2026) -> list[dict]:
         metric = rng.choice(_METRICS)
         opening = _OPENINGS[oi].format(org=org, sys=sys_name, code=code, trig=trig, env=env)
         ask = _ASKS[ai]
+        uniq_tag = f"trace-{code.lower()}-{rng.randint(100, 999)}ms-v{rng.randint(1, 9)}"
 
         stem = (
             f"{opening} {actor} {verb} {mech_name} across {dom} {na} "
-            f"({scope}, {metric} {rng.randint(10, 999)}) countering {nb} {qual}. {ask}"
+            f"({scope}, {metric} {rng.randint(10, 999)}, {uniq_tag}) countering {nb} {qual}. {ask}"
         )
 
         is_non_perm = idx in non_perm_indices
