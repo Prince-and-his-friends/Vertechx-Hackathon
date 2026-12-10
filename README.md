@@ -12,12 +12,13 @@ Secure exam-paper distribution and leak attribution: 3-of-5 Shamir trustee relea
 
 | Surface / Module | Route / Path | Responsibility |
 |---|---|---|
-| **HQ Dashboard** | `/hq` ([`HQDashboard.jsx`](frontend/src/pages/HQDashboard.jsx)) | Admin login, epoch setup/reset, IRT & setter charts, quorum status, release code distribution, Gist anchor URL, close exam, conditional P2 time-lock demo |
+| **Login Gate** | `/login` ([`LoginPage.jsx`](frontend/src/pages/LoginPage.jsx)) | Default entry gate protecting `/hq` (admin) and `/forensics`, `/audit` (analyst/admin) via [`RequireAuth.jsx`](frontend/src/components/RequireAuth.jsx); brute-force throttled via `POST /api/auth/login` |
+| **HQ Dashboard** | `/hq` ([`HQDashboard.jsx`](frontend/src/pages/HQDashboard.jsx)) | Admin console: epoch setup/reset, 3D IRT & setter fairness charts ([`Bars3D.jsx`](frontend/src/components/Bars3D.jsx)), quorum status, release code distribution, Gist anchor URL, close exam, conditional P2 time-lock demo |
 | **Trustee Portal** | `/trustee` ([`TrusteePortal.jsx`](frontend/src/pages/TrusteePortal.jsx)) | Mobile-first trustee card scan/paste, Ed25519 challenge-signed release shares, v1 → v2 compromise switch votes, archive quorum shares |
 | **Center PWA** | `/center/:id` ([`CenterPWA.jsx`](frontend/src/pages/CenterPWA.jsx)) | Offline-first PWA: card onboarding + PBKDF2 PIN, encrypted sync + offline Merkle/RootSig verification, airplane-mode unlock (QR / `155`-char token / `GP1` SMS / `36`-char Crockford voice code), RAM-only `90`-question view, `180`-min timer & receipt sync |
 | **Forensics Lab** | `/forensics` ([`ForensicsLab.jsx`](frontend/src/pages/ForensicsLab.jsx)) | Merkle tamper gate, pasted leak analyzer, `10` presets (`P0` + `P1`), evidence-gap attribution tiers, admin framing tamper toggle |
 | **Audit & Merkle View** | `/audit` ([`AuditMerkleView.jsx`](frontend/src/pages/AuditMerkleView.jsx)) | Anchor & key fingerprints, `10`-hash Merkle inclusion verifier, AuditKey-signed log verification |
-| **Backend API & Crypto** | [`backend/`](backend/main.py) · [`tools/tlock/`](tools/tlock/tlock.mjs) | FastAPI routers under `/api`, `1,000`-paper IRT generator & HMAC option watermarking, `3`-of-`5` Shamir over $2^{521}-1$, `1,024`-leaf Merkle tree, drand quicknet `tlock-js@0.9.0` + `drand-client@1.4.2` BLS bridge |
+| **Backend API & Crypto** | [`backend/`](backend/main.py) · [`tools/tlock/`](tools/tlock/tlock.mjs) | FastAPI routers under `/api` (strict CSP, `X-Frame-Options: DENY`, `no-store` on `/api`, dummy-hash + `429` login throttling), `1,000`-paper IRT generator & HMAC option watermarking, `3`-of-`5` Shamir over $2^{521}-1$, `1,024`-leaf Merkle tree, drand quicknet `tlock-js@0.9.0` + `drand-client@1.4.2` BLS bridge |
 
 ---
 
@@ -34,7 +35,7 @@ pip install -r requirements.txt
 cd tools/tlock && npm ci && cd ../..
 cd frontend && npm ci && npm run build && cd ..
 
-uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1
+uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-server-header
 ```
 
 Open `http://localhost:8000` (single origin serving `/api` and the built PWA from `frontend/dist`).
@@ -46,6 +47,7 @@ Open `http://localhost:8000` (single origin serving `/api` and the built PWA fro
   - `T0_DELAY_S`: seconds until `T0` on hard reset (`180` default).
   - `TIMELOCK_DEMO_DELAY_S`: seconds ahead for `POST /api/timelock/demo` (`60` default).
   - `ADMIN_PASSWORD` / `ANALYST_PASSWORD`: optional overrides (auto-generated once and printed on startup when unset).
+  - `GHOST_DOCS`: `0`/unset hides `/api/docs` and `/api/openapi.json` (set `1` locally to enable OpenAPI UI).
   - `GHOST_DB` (`artifacts/ghost.db`), `ARTIFACTS_DIR` (`artifacts`).
 
 ---
@@ -79,7 +81,7 @@ Note on Check #14: `backend.verify_all` leaves Check #14 (`airplane-mode QR unlo
 | C2 first integration | done (`policy-gate` tagged) |
 | C3 full run | done (all automated checks green; physical-phone Check #14 recorded by team in `docs/README_zaahid.md`) |
 | P2 time-lock | done (`tools/tlock` drand quicknet bridge + `POST /api/beacon` + `/api/timelock/demo` behind `TIMELOCK=on`; live Check #7 PASS with `--timelock`) |
-| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay`, and `zaahid` on `main`, `bhavaneeth`, and `backup`; all automated suites passing (`pytest` `38/38`, `vitest` `21/21`, `check:vectors` `14/14`, `verify_all` `12/12` default & `13/13` `--timelock`) |
+| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay` (`sanmay-ui`), and `zaahid` on `main`, `bhavaneeth`, and `backup`; all automated suites passing (`pytest` `39/39`, `vitest` `21/21`, `check:vectors` `14/14`, `verify_all` `12/12` default & `13/13` `--timelock`) |
 
 ---
 

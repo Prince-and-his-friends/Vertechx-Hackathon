@@ -1375,7 +1375,7 @@ export default function CenterPWA() {
                       <span className="badge">{q.topic}</span>
                     </div>
                     <span className="muted tabular" style={{ fontSize: 12 }}>
-                      Center {centerId} · seat {activeSeat} ({currentSeatCode}) · ID {q.q_id}
+                      Center {centerId} · seat {activeSeat} ({currentSeatCode}) · ID #{q.q_id}
                     </span>
                   </div>
                   <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-primary)', marginTop: 6 }}>
