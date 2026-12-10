@@ -1,6 +1,6 @@
 // Owner: Bhavaneeth. Offline-capable Center PWA (/center/:id): onboarding, sync, unlock, RAM-only render, timer & receipts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { sha256 } from '@noble/hashes/sha2.js'
 import {
   AlertTriangle,
@@ -27,6 +27,7 @@ import { HashText } from '../components/HashText.jsx'
 import { Modal } from '../components/Modal.jsx'
 import { NavShell } from '../components/NavShell.jsx'
 import { StatusBadge } from '../components/StatusBadge.jsx'
+import { usePageTitle } from '../lib/usePageTitle.js'
 import { fetchToken, postReceipts, sync } from '../lib/centerApi.js'
 import {
   getCenterCard,
@@ -60,6 +61,7 @@ import {
 
 const EXAM_DURATION_S = 180 * 60
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
+const RECEIPT_KIND = { qr: 'QR', sms: 'SMS', voice: 'Voice', server: 'Server' }
 
 export function formatTimerHMS(seconds) {
   const s = Math.max(0, Math.floor(seconds))
@@ -78,8 +80,8 @@ export function measureReleaseInput(mode, value) {
   const trimmed = String(value || '').trim()
   if (!trimmed) {
     return mode === 'voice'
-      ? { bytes: 0, limit: 200, chars: 0, label: 'Voice code (target 20 B / 36 chars)' }
-      : { bytes: 0, limit: 200, chars: 0, label: 'Release token (target 116 B / 155 chars)' }
+      ? { bytes: 0, limit: 200, chars: 0, label: 'Voice code size' }
+      : { bytes: 0, limit: 200, chars: 0, label: 'Release token size' }
   }
   if (mode === 'voice') {
     const compact = trimmed.toUpperCase().replace(/[\s-]+/g, '')
@@ -88,7 +90,7 @@ export function measureReleaseInput(mode, value) {
       bytes: compact.length === 36 ? 20 : bytes,
       limit: 200,
       chars: compact.length,
-      label: 'Voice code (20 B / 36 chars)',
+      label: 'Voice code size',
     }
   }
   const core = stripSmsPrefix(trimmed)
@@ -102,7 +104,7 @@ export function measureReleaseInput(mode, value) {
     bytes,
     limit: 200,
     chars: core.length,
-    label: 'Offline release token (116 B raw / 155 chars)',
+    label: 'Release token size',
   }
 }
 
@@ -177,6 +179,7 @@ export default function CenterPWA() {
   const { id } = useParams()
   const centerId = Number(id)
   const validCenterId = Number.isInteger(centerId) && centerId >= 1 && centerId <= 500
+  usePageTitle(validCenterId ? `Exam center ${centerId}` : 'Exam center')
 
   const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
   const [loadingVault, setLoadingVault] = useState(true)
@@ -464,7 +467,7 @@ export default function CenterPWA() {
       setPinInput('')
       setPinConfirmInput('')
       setCardJsonInput('')
-      setNotice(`Center ${centerId} onboarded for epoch ${parsed.e}. Sync package & pins while online.`)
+      setNotice(`Center ${centerId} is set up for epoch ${parsed.e}. Sync the package while online.`)
     } catch (err) {
       setBannerError({ code: 'ONBOARD_FAILED', message: err.message })
     } finally {
@@ -486,8 +489,8 @@ export default function CenterPWA() {
       setPkgCheck(check)
       setNotice(
         check.ok
-          ? `Synced epoch ${data.epoch} (${data.mode}) and verified v1 & v2 offline Merkle proofs.`
-          : 'Synced package, but offline verification failed!',
+          ? `Package for epoch ${data.epoch} synced and verified offline.`
+          : 'Package synced, but offline verification failed.',
       )
     } catch (err) {
       setBannerError(err)
@@ -589,7 +592,7 @@ export default function CenterPWA() {
     setServerCountdown(null)
     setNotice('')
     if (!card || !pins || !pkgBundle) {
-      setUnlockError({ kind: 'INVALID_CODE', message: 'Onboard center card and sync package before unlocking.' })
+      setUnlockError({ kind: 'INVALID_CODE', message: 'Set up the center card and sync the package first.' })
       return
     }
     const stripped = stripSmsPrefix(rawToken)
@@ -684,7 +687,7 @@ export default function CenterPWA() {
     setServerCountdown(null)
     setNotice('')
     if (!card || !pins || !pkgBundle) {
-      setUnlockError({ kind: 'INVALID_CODE', message: 'Onboard center card and sync package before unlocking.' })
+      setUnlockError({ kind: 'INVALID_CODE', message: 'Set up the center card and sync the package first.' })
       return
     }
     let decoded
@@ -742,7 +745,7 @@ export default function CenterPWA() {
     setServerCountdown(null)
     setNotice('')
     if (!pins?.epoch) {
-      setUnlockError({ kind: 'INVALID_CODE', message: 'Sync package & pins before requesting release from server.' })
+      setUnlockError({ kind: 'INVALID_CODE', message: 'Sync the package first.' })
       return
     }
     setBusy('fetch-release')
@@ -780,7 +783,7 @@ export default function CenterPWA() {
       const synced = receipts.map((r) => ({ ...r, synced: true }))
       await saveReceipts(synced)
       setReceipts(synced)
-      setNotice(`Synced ${res.stored} receipt(s) with HQ.`)
+      setNotice(`Sent ${res.stored} ${res.stored === 1 ? 'receipt' : 'receipts'} to HQ.`)
     } catch (err) {
       setBannerError(err)
     } finally {
@@ -814,7 +817,7 @@ export default function CenterPWA() {
     setLocked(false)
     setResetPinInput('')
     setResetModalOpen(false)
-    setNotice('Exam session timer and receipts cleared. Encrypted package and pins were kept.')
+    setNotice('Session timer and receipts cleared. The encrypted package was kept.')
   }
 
   const unsyncedCount = receipts.filter((r) => !r.synced).length
@@ -827,12 +830,7 @@ export default function CenterPWA() {
 
   const rightMeta = (
     <div className="row-wrap">
-      <StatusBadge
-        label={online ? 'ONLINE' : 'AIRPLANE / OFFLINE'}
-        tone={online ? 'green' : 'amber'}
-        pulse={online}
-      />
-      <StatusBadge label={`CENTER ${validCenterId ? centerId : '?'}`} tone="cyan" />
+      <StatusBadge label={online ? 'Online' : 'Offline'} tone={online ? 'green' : 'amber'} />
     </div>
   )
 
@@ -840,11 +838,11 @@ export default function CenterPWA() {
     <NavShell rightMeta={rightMeta}>
       <div className="trustee-container stack-lg" style={{ maxWidth: paper ? 860 : 620 }}>
         <header className="stack-sm">
-          <div className="row-between">
+          <div className="page-header">
             <div>
-              <h1 style={{ fontSize: 22 }}>Center PWA · Center {validCenterId ? centerId : id}</h1>
-              <p className="card-subtitle">
-                Offline-capable exam unlock, RAM-only paper rendering, and cryptographic verification.
+              <h1 className="page-title">Exam center {validCenterId ? centerId : id}</h1>
+              <p className="page-desc">
+                Unlock and show the exam paper on this device. Works offline once the package is synced.
               </p>
             </div>
             {card && (
@@ -879,18 +877,6 @@ export default function CenterPWA() {
           </div>
 
           <div className="row-wrap">
-            {[1, 7, 123, 401].map((cid) => (
-              <Link
-                key={cid}
-                to={`/center/${cid}`}
-                className={`btn btn-sm ${cid === centerId ? 'btn-primary' : 'btn-ghost'}`}
-              >
-                Center {cid}{cid === 401 ? ' (Offline)' : cid === 1 ? ' (Online)' : ''}
-              </Link>
-            ))}
-          </div>
-
-          <div className="row-wrap">
             {card && <StatusBadge label={`Epoch ${card.e}`} tone="violet" />}
             {pkgBundle && (
               <StatusBadge
@@ -899,16 +885,16 @@ export default function CenterPWA() {
               />
             )}
             {timerState && (
-              <span className={`badge ${remainingSec > 0 ? 'badge-cyan' : 'badge-red'} font-mono`}>
-                <Clock size={12} /> Elapsed {formatTimerHMS(elapsedSec)} · Left {formatTimerHMS(remainingSec)}
-                {timerState.reopens?.length > 0 ? ` · ${timerState.reopens.length} reopen(s)` : ''}
+              <span className={`badge tabular ${remainingSec > 0 ? 'badge-cyan' : 'badge-red'}`}>
+                <Clock size={12} aria-hidden="true" /> Elapsed {formatTimerHMS(elapsedSec)} · left {formatTimerHMS(remainingSec)}
+                {timerState.reopens?.length > 0 ? ` · reopened ${timerState.reopens.length}×` : ''}
               </span>
             )}
           </div>
         </header>
 
         {!validCenterId && (
-          <ErrorBanner error={{ code: 'BAD_CENTER', message: `Invalid center route "${id}". Expected 1–500.` }} />
+          <ErrorBanner error={{ code: 'BAD_CENTER', message: `"${id}" is not a valid center number. Use 1 to 500.` }} />
         )}
 
         <ErrorBanner error={bannerError} onDismiss={() => setBannerError(null)} />
@@ -927,8 +913,8 @@ export default function CenterPWA() {
             <div className="row-wrap">
               <AlertTriangle size={18} />
               <span>
-                Backward wall-clock jump logged ({timerState.clockWarnings.length} event
-                {timerState.clockWarnings.length > 1 ? 's' : ''}); monotonic timer enforced.
+                The device clock moved backwards ({timerState.clockWarnings.length}×). The exam timer ignores
+                clock changes.
               </span>
             </div>
           </div>
@@ -937,8 +923,8 @@ export default function CenterPWA() {
         {/* Reopen / PIN Lock Screen */}
         {locked && (
           <GlassCard
-            title="Center PIN Lock"
-            subtitle="Reopen logged to exam timer & receipt. Enter center PIN to resume."
+            title="Locked"
+            subtitle="Enter the center PIN to resume. Reopening is recorded on the receipt."
             icon={Lock}
             tone="danger"
           >
@@ -959,7 +945,7 @@ export default function CenterPWA() {
                 />
               </div>
               <button type="submit" className="btn btn-primary btn-lg btn-block">
-                <KeyRound size={16} /> Verify PIN & Resume Session
+                <KeyRound size={16} aria-hidden="true" /> Unlock
               </button>
             </form>
           </GlassCard>
@@ -968,8 +954,8 @@ export default function CenterPWA() {
         {/* 1. Onboarding or Restore */}
         {!loadingVault && validCenterId && (!card || restoreOpen) && !locked && (
           <GlassCard
-            title={restoreOpen ? 'Restore Center From Backup Card' : '1. Center Onboarding'}
-            subtitle={`Scan or paste the sealed center card for Center ${centerId} and set a local center PIN.`}
+            title={restoreOpen ? 'Restore from backup card' : 'Set up this device'}
+            subtitle={`Scan the center card for center ${centerId}, then choose a PIN for this device.`}
             icon={KeyRound}
           >
             <div className="stack-md">
@@ -987,11 +973,11 @@ export default function CenterPWA() {
                     if (pinInput.length >= 4 && pinInput === pinConfirmInput) {
                       handleOnboard(text)
                     } else {
-                      setNotice(`Card QR scanned for Center ${check.card.c} (epoch ${check.card.e}). Set and confirm your center PIN below, then tap Save.`)
+                      setNotice(`Card scanned for center ${check.card.c}, epoch ${check.card.e}. Choose and confirm a PIN, then select Save.`)
                     }
                   })}
                 >
-                  <Camera size={16} /> Scan Center Card QR
+                  <Camera size={16} aria-hidden="true" /> Scan center card
                 </button>
                 {scanTarget === 'card' && (
                   <button type="button" className="btn btn-ghost" onClick={stopActiveScan}>
@@ -1006,22 +992,23 @@ export default function CenterPWA() {
 
               <div>
                 <label className="field-label" htmlFor="center-card-json">
-                  Center Card JSON (paste fallback)
+                  No camera? Paste the card text
                 </label>
                 <textarea
                   id="center-card-json"
-                  className="textarea"
+                  className="textarea font-mono"
                   style={{ minHeight: 84 }}
+                  spellCheck={false}
+                  autoComplete="off"
                   value={cardJsonInput}
                   onChange={(e) => setCardJsonInput(e.target.value)}
-                  placeholder={`{"t":"center","e":1,"c":${centerId},"f":"..."}`}
                 />
               </div>
 
               <div className="grid-hud grid-hud-2">
                 <div>
                   <label className="field-label" htmlFor="center-pin-set">
-                    Set Center PIN (min 4 chars)
+                    PIN (at least 4 characters)
                   </label>
                   <input
                     id="center-pin-set"
@@ -1035,7 +1022,7 @@ export default function CenterPWA() {
                 </div>
                 <div>
                   <label className="field-label" htmlFor="center-pin-confirm">
-                    Confirm Center PIN
+                    Confirm PIN
                   </label>
                   <input
                     id="center-pin-confirm"
@@ -1056,7 +1043,7 @@ export default function CenterPWA() {
                   disabled={busy === 'onboard'}
                   onClick={() => handleOnboard()}
                 >
-                  <ShieldCheck size={16} /> {restoreOpen ? 'Restore Card & Reset Session' : 'Save Center Key & PIN'}
+                  <ShieldCheck size={16} aria-hidden="true" /> {restoreOpen ? 'Restore and reset session' : 'Save'}
                 </button>
                 {restoreOpen && (
                   <button type="button" className="btn btn-ghost" onClick={() => setRestoreOpen(false)}>
@@ -1071,8 +1058,8 @@ export default function CenterPWA() {
         {/* 2. Sync & Fingerprints */}
         {!loadingVault && validCenterId && card && !locked && (
           <GlassCard
-            title="2. Encrypted Package & Fingerprints"
-            subtitle="Sync v1 + v2 ciphertext packages and pinned public keys while online."
+            title="Exam package"
+            subtitle="Download the encrypted papers and public keys while online."
             icon={ShieldCheck}
             tone={pkgBundle ? (pkgCheck.ok ? 'success' : 'danger') : 'default'}
             actions={(
@@ -1082,7 +1069,7 @@ export default function CenterPWA() {
                 disabled={busy === 'sync' || !online}
                 onClick={handleSync}
               >
-                <CloudDownload size={14} /> {busy === 'sync' ? 'Syncing…' : pkgBundle ? 'Resync' : 'Sync Package'}
+                <CloudDownload size={14} aria-hidden="true" /> {busy === 'sync' ? 'Syncing…' : pkgBundle ? 'Sync again' : 'Sync package'}
               </button>
             )}
           >
@@ -1090,33 +1077,33 @@ export default function CenterPWA() {
               <div className="banner banner-info">
                 <span>
                   {online
-                    ? 'Tap "Sync Package" to download v1 & v2 encrypted packages and anchor pins.'
-                    : 'Connect online once to sync encrypted packages before switching to airplane mode.'}
+                    ? 'Sync once while online. After that the paper can be unlocked offline.'
+                    : 'Connect once to download the package before going offline.'}
                 </span>
               </div>
             ) : (
               <div className="stack-md">
-                <div className="banner banner-info">
-                  <span>Compare with the public Gist before the exam</span>
-                </div>
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  Compare these fingerprints with the public anchor before the exam.
+                </p>
 
                 <div className="grid-hud grid-hud-2">
                   <div className="kpi-box">
-                    <div className="kpi-label">Merkle Root Fingerprint</div>
-                    <div className="kpi-value font-mono" style={{ fontSize: 19, letterSpacing: '0.06em' }}>
-                      {pkgCheck.rootFpr || '—'}
+                    <div className="kpi-label">Root fingerprint</div>
+                    <div className="kpi-value font-mono" style={{ fontSize: 18 }}>
+                      {pkgCheck.rootFpr || '–'}
                     </div>
                     <div className="kpi-sub">
                       <HashText value={pins.root} label="Root" />
                     </div>
                   </div>
                   <div className="kpi-box">
-                    <div className="kpi-label">Signing Key Fingerprint</div>
-                    <div className="kpi-value font-mono" style={{ fontSize: 19, letterSpacing: '0.06em' }}>
-                      {pins.sign_fpr || '—'}
+                    <div className="kpi-label">Signing key</div>
+                    <div className="kpi-value font-mono" style={{ fontSize: 18 }}>
+                      {pins.sign_fpr || '–'}
                     </div>
                     <div className="kpi-sub">
-                      <HashText value={pins.sign_pub} label="SignPub" />
+                      <HashText value={pins.sign_pub} label="Key" />
                     </div>
                   </div>
                 </div>
@@ -1124,18 +1111,20 @@ export default function CenterPWA() {
                 <div className="row-wrap">
                   {pkgCheck.ok ? (
                     <span className="badge badge-green">
-                      <ShieldCheck size={13} /> Package verified offline (v1 &amp; v2)
+                      <ShieldCheck size={13} aria-hidden="true" /> Verified offline (versions 1 and 2)
                     </span>
                   ) : (
-                    <span className="badge badge-red">
-                      <ShieldX size={13} /> Offline verification failed ({pkgCheck.reason})
-                    </span>
+                    <>
+                      <span className="badge badge-red">
+                        <ShieldX size={13} aria-hidden="true" /> Verification failed ({pkgCheck.reason})
+                      </span>
+                      <span className="badge">Root signature {pkgCheck.rootSigOk ? 'ok' : 'failed'}</span>
+                      <span className="badge">Version 1 proof {pkgCheck.versionsOk?.[1] ? 'ok' : 'failed'}</span>
+                      <span className="badge">Version 2 proof {pkgCheck.versionsOk?.[2] ? 'ok' : 'failed'}</span>
+                    </>
                   )}
-                  <span className="badge">Root Sig: {pkgCheck.rootSigOk ? 'OK' : 'FAIL'}</span>
-                  <span className="badge">v1 Merkle: {pkgCheck.versionsOk?.[1] ? 'OK' : 'FAIL'}</span>
-                  <span className="badge">v2 Merkle: {pkgCheck.versionsOk?.[2] ? 'OK' : 'FAIL'}</span>
-                  <span className={pins.timelock ? 'badge badge-green' : 'badge'}>
-                    {pins.timelock ? `drand Time-Lock: R0 #${pins.r0}` : 'Policy Gate (TIMELOCK off)'}
+                  <span className={pins.timelock ? 'badge badge-green' : 'badge badge-amber'}>
+                    {pins.timelock ? `Time-lock round ${pins.r0}` : 'TIMELOCK OFF'}
                   </span>
                 </div>
               </div>
@@ -1146,36 +1135,38 @@ export default function CenterPWA() {
         {/* 3. Unlock (Airplane-Mode Ready) */}
         {!loadingVault && validCenterId && card && pkgBundle && !locked && !paper && (
           <GlassCard
-            title="3. Unlock Exam Paper"
-            subtitle={online ? 'Unlock offline (QR / token / voice) or fetch release from server.' : 'Airplane mode active — unlock locally with QR, pasted token, or voice code.'}
+            title="Unlock paper"
+            subtitle={online ? 'Use the release QR, SMS text or voice code, or get the release from the server.' : 'Offline. Use the release QR, SMS text or voice code.'}
             icon={online ? Wifi : WifiOff}
           >
             <div className="stack-md">
               <div className="row-between">
-                <div className="row-wrap">
+                <div className="segmented" role="group" aria-label="Unlock method">
                   <button
                     type="button"
-                    className={`btn btn-sm ${unlockTab === 'token' ? 'btn-primary' : 'btn-ghost'}`}
+                    className={unlockTab === 'token' ? 'active' : ''}
+                    aria-pressed={unlockTab === 'token'}
                     onClick={() => setUnlockTab('token')}
                   >
-                    QR / Token / SMS
+                    QR or SMS
                   </button>
                   <button
                     type="button"
-                    className={`btn btn-sm ${unlockTab === 'voice' ? 'btn-primary' : 'btn-ghost'}`}
+                    className={unlockTab === 'voice' ? 'active' : ''}
+                    aria-pressed={unlockTab === 'voice'}
                     onClick={() => setUnlockTab('voice')}
                   >
-                    <Radio size={14} /> Voice Code (36 chars)
+                    Voice code
                   </button>
                 </div>
 
                 <button
                   type="button"
-                  className="btn btn-sm btn-violet"
+                  className="btn btn-sm"
                   disabled={!online || busy === 'fetch-release'}
                   onClick={handleFetchFromServer}
                 >
-                  <CloudDownload size={14} /> {busy === 'fetch-release' ? 'Fetching…' : 'Get release from server'}
+                  <CloudDownload size={14} aria-hidden="true" /> {busy === 'fetch-release' ? 'Fetching…' : 'Get release from server'}
                 </button>
               </div>
 
@@ -1188,25 +1179,17 @@ export default function CenterPWA() {
 
               {serverCountdown && (
                 <div className="banner banner-warn">
-                  <div className="stack-sm">
-                    <strong>{serverCountdown.code}</strong>
+                  <div className="stack-sm" data-code={serverCountdown.code}>
                     <span>{serverCountdown.message}</span>
-                    {pins?.timelock && pins?.r0 && (
-                      <span className="font-mono" style={{ fontSize: 12 }}>
-                        drand quicknet unlock round: R0 #{pins.r0}
-                      </span>
-                    )}
-                    <Countdown t0={serverCountdown.t0} serverTime={serverCountdown.serverTime} label="Release T0" />
+                    {pins?.timelock && pins?.r0 && <span className="tabular">Time-lock round {pins.r0}</span>}
+                    <Countdown t0={serverCountdown.t0} serverTime={serverCountdown.serverTime} />
                   </div>
                 </div>
               )}
 
               {unlockError && (
                 <div className="banner banner-error" role="alert">
-                  <div className="stack-sm" style={{ gap: 2 }}>
-                    <span className="font-mono" style={{ fontSize: 11, fontWeight: 700 }}>
-                      {unlockError.kind === 'UNWRAP_FAILED' ? 'UNWRAP_FAILED' : 'INVALID_CODE'}
-                    </span>
+                  <div className="stack-sm" style={{ gap: 2 }} data-code={unlockError.kind === 'UNWRAP_FAILED' ? 'UNWRAP_FAILED' : 'INVALID_CODE'}>
                     <strong>
                       {unlockError.kind === 'UNWRAP_FAILED'
                         ? "Code doesn't open this center's paper"
@@ -1227,7 +1210,7 @@ export default function CenterPWA() {
                         unlockWithToken(text, 'qr')
                       })}
                     >
-                      <Camera size={16} /> Scan Release QR
+                      <Camera size={16} aria-hidden="true" /> Scan release QR
                     </button>
                     {scanTarget === 'token' && (
                       <button type="button" className="btn btn-ghost" onClick={stopActiveScan}>
@@ -1242,15 +1225,17 @@ export default function CenterPWA() {
 
                   <div>
                     <label className="field-label" htmlFor="release-token-input">
-                      Paste 155-char Base64URL Token or GP1 SMS
+                      Or paste the SMS text
                     </label>
                     <textarea
                       id="release-token-input"
-                      className="textarea"
+                      className="textarea font-mono"
                       style={{ minHeight: 84 }}
+                      spellCheck={false}
+                      autoComplete="off"
                       value={tokenInput}
                       onChange={(e) => setTokenInput(e.target.value)}
-                      placeholder="Paste 155-character token or 'GP1 ...'"
+                      placeholder="GP1 …"
                     />
                   </div>
 
@@ -1260,14 +1245,14 @@ export default function CenterPWA() {
                     disabled={busy === 'unlock' || !tokenInput.trim()}
                     onClick={() => unlockWithToken(tokenInput, 'sms')}
                   >
-                    <KeyRound size={16} /> Decrypt &amp; Open Paper (RAM Only)
+                    <KeyRound size={16} aria-hidden="true" /> Open paper
                   </button>
                 </div>
               ) : (
                 <div className="stack-md">
                   <div>
                     <label className="field-label" htmlFor="voice-code-input">
-                      Voice Code (4 groups of 9 Crockford chars; I/L→1, O→0)
+                      Voice code
                     </label>
                     <input
                       id="voice-code-input"
@@ -1276,7 +1261,13 @@ export default function CenterPWA() {
                       value={voiceInput}
                       onChange={(e) => setVoiceInput(e.target.value)}
                       placeholder="XXXXXXXXC-XXXXXXXXC-XXXXXXXXC-XXXXXXXXC"
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-describedby="voice-code-help"
                     />
+                    <p id="voice-code-help" className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
+                      Four groups of nine characters. I and L count as 1, O as 0.
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -1284,7 +1275,7 @@ export default function CenterPWA() {
                     disabled={busy === 'unlock' || !voiceInput.trim()}
                     onClick={unlockWithVoice}
                   >
-                    <Radio size={16} /> Verify Check Digits &amp; Open Paper
+                    <Radio size={16} aria-hidden="true" /> Check and open paper
                   </button>
                 </div>
               )}
@@ -1296,24 +1287,19 @@ export default function CenterPWA() {
         {!loadingVault && paper && !locked && (
           <div className="stack-lg">
             <GlassCard
-              title={`Exam Paper · Center ${paper.center} · Version v${paper.version}`}
-              subtitle="Decrypted in RAM only — never saved to IndexedDB, localStorage, or cache."
+              title={`Paper · center ${paper.center} · version ${paper.version}`}
+              subtitle="Held in memory only. Nothing is saved on this device."
               icon={ShieldCheck}
               tone="success"
               actions={(
-                <div className="row-wrap">
-                  <span className="badge badge-green">RAM ONLY</span>
-                  <span className="badge badge-cyan font-mono">
-                    {totalQuestions} Questions
-                  </span>
-                </div>
+                <span className="badge">{totalQuestions} questions</span>
               )}
             >
               <div className="stack-md">
                 <div className="grid-hud grid-hud-3">
                   <div className="kpi-box">
                     <label className="kpi-label" htmlFor="seat-count-input">
-                      Center Seat Count
+                      Seats
                     </label>
                     <input
                       id="seat-count-input"
@@ -1337,7 +1323,7 @@ export default function CenterPWA() {
                   </div>
                   <div className="kpi-box">
                     <label className="kpi-label" htmlFor="active-seat-input">
-                      Active Seat # (1–{seatCount})
+                      Seat (1 to {seatCount})
                     </label>
                     <input
                       id="active-seat-input"
@@ -1351,29 +1337,30 @@ export default function CenterPWA() {
                     />
                   </div>
                   <div className="kpi-box">
-                    <div className="kpi-label">Seat Verification Code</div>
-                    <div className="kpi-value font-mono" style={{ fontSize: 22, color: 'var(--cyan)' }}>
+                    <div className="kpi-label">Seat code</div>
+                    <div className="kpi-value font-mono" style={{ fontSize: 20, color: 'var(--accent)' }}>
                       {currentSeatCode}
                     </div>
-                    <div className="kpi-sub">Center {centerId} · Seat {activeSeat}</div>
+                    <div className="kpi-sub">Center {centerId} · seat {activeSeat}</div>
                   </div>
                 </div>
 
                 <div className="row-between">
-                  <div className="row-wrap">
+                  <div className="segmented" role="group" aria-label="Questions shown">
                     {[[1, 30], [31, 60], [61, 90], [1, totalQuestions]].map(([lo, hi]) => (
                       <button
                         key={`${lo}-${hi}`}
                         type="button"
-                        className={`btn btn-sm ${questionRange[0] === lo && questionRange[1] === hi ? 'btn-primary' : 'btn-ghost'}`}
+                        className={questionRange[0] === lo && questionRange[1] === hi ? 'active' : ''}
+                        aria-pressed={questionRange[0] === lo && questionRange[1] === hi}
                         onClick={() => setQuestionRange([lo, hi])}
                       >
                         {lo === 1 && hi === totalQuestions ? `All (${totalQuestions})` : `Q${lo}–${hi}`}
                       </button>
                     ))}
                   </div>
-                  <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Receipt log: {receipts.length} ({unsyncedCount} unsynced)
+                  <span className="muted" style={{ fontSize: 12.5 }}>
+                    Receipts: {receipts.length} ({unsyncedCount} not sent)
                   </span>
                 </div>
               </div>
@@ -1384,11 +1371,11 @@ export default function CenterPWA() {
                 <GlassCard key={q.pos} className="stack-sm">
                   <div className="row-between">
                     <div className="row-wrap">
-                      <span className="badge badge-cyan font-mono">Q{q.pos}</span>
+                      <span className="badge badge-cyan tabular">Q{q.pos}</span>
                       <span className="badge">{q.topic}</span>
                     </div>
-                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Center {centerId} · Seat {activeSeat} ({currentSeatCode}) · ID #{q.q_id}
+                    <span className="muted tabular" style={{ fontSize: 12 }}>
+                      Center {centerId} · seat {activeSeat} ({currentSeatCode}) · ID {q.q_id}
                     </span>
                   </div>
                   <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-primary)', marginTop: 6 }}>
@@ -1401,7 +1388,7 @@ export default function CenterPWA() {
                         className="code-block"
                         style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-sans)', fontSize: 13 }}
                       >
-                        <strong className="font-mono" style={{ color: 'var(--cyan)', marginRight: 8 }}>
+                        <strong style={{ color: 'var(--accent)', marginRight: 8 }}>
                           {OPTION_LETTERS[idx]}.
                         </strong>
                         {opt}
@@ -1417,8 +1404,8 @@ export default function CenterPWA() {
         {/* Receipts status card when receipts exist */}
         {!loadingVault && receipts.length > 0 && !locked && (
           <GlassCard
-            title="Unlock & Reopen Receipts"
-            subtitle="Logged locally in IndexedDB and synced to HQ when online."
+            title="Receipts"
+            subtitle="Unlocks and reopenings are recorded here and sent to HQ when online."
             icon={Upload}
             actions={(
               <button
@@ -1427,18 +1414,18 @@ export default function CenterPWA() {
                 disabled={!online || busy === 'receipts' || unsyncedCount === 0}
                 onClick={handleSyncReceipts}
               >
-                <Upload size={14} /> {unsyncedCount > 0 ? `Sync ${unsyncedCount} Receipt(s)` : 'All Synced'}
+                <Upload size={14} aria-hidden="true" /> {unsyncedCount > 0 ? `Send ${unsyncedCount} to HQ` : 'All sent'}
               </button>
             )}
           >
             <div className="stack-sm">
               {receipts.map((r, idx) => (
                 <div key={`${r.nonce}-${idx}`} className="merkle-step">
-                  <span className="font-mono" style={{ fontSize: 12 }}>
-                    {r.code_type.toUpperCase()} · {new Date(r.unlock_ts * 1000).toLocaleTimeString()} ·{' '}
-                    {(r.reopens || []).length} reopen(s)
+                  <span className="tabular" style={{ fontSize: 13 }}>
+                    {RECEIPT_KIND[r.code_type] ?? r.code_type} · {new Date(r.unlock_ts * 1000).toLocaleTimeString()}
+                    {(r.reopens || []).length > 0 ? ` · reopened ${(r.reopens || []).length}×` : ''}
                   </span>
-                  <StatusBadge label={r.synced ? 'SYNCED' : 'PENDING'} tone={r.synced ? 'green' : 'amber'} />
+                  <StatusBadge label={r.synced ? 'Sent' : 'Pending'} tone={r.synced ? 'green' : 'amber'} />
                 </div>
               ))}
             </div>
@@ -1447,7 +1434,7 @@ export default function CenterPWA() {
 
         <Modal
           open={resetModalOpen}
-          title="Reset Exam Session"
+          title="Reset this session?"
           onClose={() => {
             setResetModalOpen(false)
             setResetPinInput('')
@@ -1465,7 +1452,7 @@ export default function CenterPWA() {
                 Cancel
               </button>
               <button type="button" className="btn btn-danger" onClick={handleResetSession}>
-                Confirm Reset
+                Reset session
               </button>
             </>
           )}
@@ -1476,7 +1463,7 @@ export default function CenterPWA() {
             </p>
             <div>
               <label className="field-label" htmlFor="reset-pin-input">
-                Enter Center PIN to confirm
+                Center PIN
               </label>
               <input
                 id="reset-pin-input"

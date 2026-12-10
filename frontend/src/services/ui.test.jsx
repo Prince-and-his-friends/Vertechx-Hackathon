@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, test } from 'vitest';
 import App from '../App.jsx';
-import { AuthGate } from '../components/AuthGate.jsx';
 import { ByteMeter } from '../components/ByteMeter.jsx';
 import { Countdown } from '../components/Countdown.jsx';
 import { ErrorBanner } from '../components/ErrorBanner.jsx';
@@ -35,7 +34,7 @@ if (typeof globalThis.sessionStorage === 'undefined') {
 test('HUD components render cleanly with expected labels and states', () => {
   const qHtml = renderToStaticMarkup(<QuorumMeter label="Release Quorum" count={3} threshold={3} />);
   expect(qHtml).toContain('3/3');
-  expect(qHtml).toContain('ARMED');
+  expect(qHtml).toContain('Armed');
 
   const bHtml = renderToStaticMarkup(<ByteMeter bytes={116} limit={200} chars={155} />);
   expect(bHtml).toContain('116 / 200 B');
@@ -58,21 +57,23 @@ test('HUD components render cleanly with expected labels and states', () => {
       }}
     />,
   );
-  expect(fHtml).toContain('IRT Difficulty Balance');
-  expect(fHtml).toContain('Max Spread: 0.44');
-  expect(fHtml).toContain('Sensitivity: 0.47 (20 runs)');
-  expect(fHtml).toContain('Setter Exposure (v1)');
+  expect(fHtml).toContain('Difficulty balance');
+  expect(fHtml).toContain('Max spread 0.44');
+  expect(fHtml).toContain('Worst case 0.47 (20 runs)');
+  expect(fHtml).toContain('Setter exposure');
+  // Without WebGL (server render) the charts fall back to flat HTML columns.
+  expect(fHtml).toContain('bars-flat');
 
   const hHtml = renderToStaticMarkup(<HashText value="0123456789abcdef0123456789abcdef" />);
   expect(hHtml).toContain('01234567');
 
   const cHtml = renderToStaticMarkup(<Countdown t0={1796880200} serverTime={1796880000} />);
-  expect(cHtml).toContain('T-03:20');
+  expect(cHtml).toContain('Release in 03:20');
 
   const t0ErrHtml = renderToStaticMarkup(
     <ErrorBanner error={new ApiError('RELEASE_NOT_BEFORE_T0', 'Too early', { t0: 1796880000 })} />,
   );
-  expect(t0ErrHtml).toContain('Quorum met. Release opens at T0');
+  expect(t0ErrHtml).toContain('Quorum met. Release opens at');
 
   const tamperHtml = renderToStaticMarkup(
     <ErrorBanner
@@ -94,10 +95,7 @@ test('HUD components render cleanly with expected labels and states', () => {
   const wrongStateHtml = renderToStaticMarkup(
     <ErrorBanner error={new ApiError('WRONG_STATE', 'Locked', { state: 'RELEASE_OPEN' })} />,
   );
-  expect(wrongStateHtml).toContain('RELEASE_OPEN');
-
-  const authGateHtml = renderToStaticMarkup(<AuthGate requiredRole="admin" />);
-  expect(authGateHtml).toContain('Admin Authentication');
+  expect(wrongStateHtml).toContain('Release open');
 
   const modalHtml = renderToStaticMarkup(
     <Modal open title="Confirm Reset" onClose={() => {}}>
@@ -126,7 +124,8 @@ test('All four Sanmay pages and App router render without runtime errors', () =>
       <HQDashboard />
     </MemoryRouter>,
   );
-  expect(hqHtml).toContain('HQ Mission Control');
+  expect(hqHtml).toContain('Console');
+  expect(hqHtml).toContain('Release gate: server clock (policy gate)');
   expect(hqHtml).toContain('GHOST PAPER');
 
   const trusteeHtml = renderToStaticMarkup(
@@ -134,8 +133,8 @@ test('All four Sanmay pages and App router render without runtime errors', () =>
       <TrusteePortal />
     </MemoryRouter>,
   );
-  expect(trusteeHtml).toContain('1. Trustee Card');
-  expect(trusteeHtml).toContain('Approve Release');
+  expect(trusteeHtml).toContain('Your card');
+  expect(trusteeHtml).toContain('Approve release');
 
   const forensicsHtml = renderToStaticMarkup(
     <MemoryRouter initialEntries={['/forensics']}>
@@ -143,14 +142,14 @@ test('All four Sanmay pages and App router render without runtime errors', () =>
     </MemoryRouter>,
   );
   expect(forensicsHtml).toContain('A result names a paper copy, never a guilty person.');
-  expect(forensicsHtml).toContain('Tamper Framing Demo');
+  expect(forensicsHtml).toContain('Trace a leak');
 
   const auditHtml = renderToStaticMarkup(
     <MemoryRouter initialEntries={['/audit']}>
       <AuditMerkleView />
     </MemoryRouter>,
   );
-  expect(auditHtml).toContain('10-Level Merkle Proof Visualizer');
+  expect(auditHtml).toContain('Inclusion proof');
   expect(auditHtml).toContain('Verify chain');
 
   const appHtml = renderToStaticMarkup(

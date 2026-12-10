@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Archive,
-  Camera,
-  CheckCircle2,
-  KeyRound,
-  RefreshCw,
-  ShieldAlert,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { Camera, CheckCircle2, RefreshCw, Trash2, Upload } from 'lucide-react';
 import {
   clearTrusteeCard,
   getTrusteeCard,
@@ -29,8 +20,10 @@ import { HashText } from '../components/HashText.jsx';
 import { NavShell } from '../components/NavShell.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
+import { usePageTitle } from '../lib/usePageTitle.js';
 
 export default function TrusteePortal() {
+  usePageTitle('Trustee approvals');
   const [status, setStatus] = useState(null);
   const [card, setCard] = useState(null);
   const [pubFpr, setPubFpr] = useState('');
@@ -127,14 +120,14 @@ export default function TrusteePortal() {
       try {
         parsed = JSON.parse(rawText);
       } catch {
-        setError({ code: 'BAD_CARD', message: 'QR payload is not valid JSON.' });
+        setError({ code: 'BAD_CARD', message: 'This QR code is not a trustee card.' });
         return false;
       }
 
       if (parsed?.t === 'center') {
         setError({
           code: 'BAD_CARD',
-          message: 'That looks like a Center card QR. Scan a Trustee card (1–5) on this page instead.',
+          message: 'This is an exam center card. Scan your trustee card instead.',
         });
         return false;
       }
@@ -151,7 +144,7 @@ export default function TrusteePortal() {
       ) {
         setError({
           code: 'BAD_CARD',
-          message: 'Not a valid trustee card payload (expected trustee 1–5 with keys and shares).',
+          message: 'This is not a valid trustee card.',
         });
         return false;
       }
@@ -160,7 +153,7 @@ export default function TrusteePortal() {
       if (currentStatus?.epoch && Number(parsed.e) !== Number(currentStatus.epoch)) {
         setError({
           code: 'OLD_CARD',
-          message: `Old card: card epoch ${parsed.e} does not match active epoch ${currentStatus.epoch}.`,
+          message: `This card is for epoch ${parsed.e}, but epoch ${currentStatus.epoch} is active. Use your current card.`,
         });
         return false;
       }
@@ -168,14 +161,14 @@ export default function TrusteePortal() {
       try {
         await saveTrusteeCard(parsed);
       } catch {
-        // Fallback while C0 offlineStore stub is still unimplemented
+        // IndexedDB unavailable (e.g. private browsing): keep the card for this tab only.
         if (typeof sessionStorage !== 'undefined') {
           sessionStorage.setItem('ghost_fallback_trustee_card', JSON.stringify(parsed));
         }
       }
       setCard(parsed);
       setManualJson('');
-      setNotice(`Trustee ${parsed.i} card saved for epoch ${parsed.e}.`);
+      setNotice(`Card loaded: trustee ${parsed.i}, epoch ${parsed.e}.`);
       return true;
     },
     [status, loadStatus],
@@ -220,7 +213,7 @@ export default function TrusteePortal() {
           setScanning(false);
           setError({
             code: 'SCAN_ERROR',
-            message: err?.message || 'Camera unavailable. Paste card JSON below instead.',
+            message: err?.message || 'Camera unavailable. Paste the card text below instead.',
           });
         }
       }
@@ -238,14 +231,14 @@ export default function TrusteePortal() {
     try {
       await clearTrusteeCard();
     } catch {
-      // Ignore while C0 offlineStore stub is unimplemented
+      // IndexedDB unavailable: the session copy below is the only one.
     }
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem('ghost_fallback_trustee_card');
     }
     setCard(null);
     setPubFpr('');
-    setNotice('Trustee card cleared from this device.');
+    setNotice('Card removed from this device.');
   };
 
   const handleLoadMockCard = async (forcedIndex) => {
@@ -277,10 +270,10 @@ export default function TrusteePortal() {
       setWaitingQuorum(res.count < res.threshold);
       setNotice(
         res.result === 'released'
-          ? 'Quorum reached and T0 passed — release is OPEN!'
+          ? 'Quorum reached. The release is open.'
           : res.result === 'armed'
-            ? '3/3 quorum armed! Tokens release automatically at T0.'
-            : `Release share accepted (${res.count}/${res.threshold}).`,
+            ? 'Quorum reached. Papers open automatically at the release time.'
+            : `Approval recorded (${res.count} of ${res.threshold}).`,
       );
       await loadStatus();
     } catch (err) {
@@ -306,8 +299,8 @@ export default function TrusteePortal() {
       setWaitingQuorum(res.count < res.threshold);
       setNotice(
         res.result === 'archive_open'
-          ? '3/3 archive quorum reached — Forensics Lab is now unlocked!'
-          : `Archive share accepted (${res.count}/${res.threshold}).`,
+          ? 'Quorum reached. The archive is open for leak tracing.'
+          : `Approval recorded (${res.count} of ${res.threshold}).`,
       );
       await loadStatus();
     } catch (err) {
@@ -331,8 +324,8 @@ export default function TrusteePortal() {
       );
       setNotice(
         res.switched
-          ? 'v2 switch approved! Active version is now v2.'
-          : `v2 switch vote recorded (${res.count}/${res.threshold}).`,
+          ? 'Quorum reached. Version 2 is now active.'
+          : `Approval recorded (${res.count} of ${res.threshold}).`,
       );
       await loadStatus();
     } catch (err) {
@@ -343,54 +336,49 @@ export default function TrusteePortal() {
   };
 
   const epochMismatch = Boolean(card && status?.epoch && Number(card.e) !== Number(status.epoch));
+  const releaseOpenish = ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state);
 
   return (
-    <NavShell
-      rightMeta={
-        status && (
-          <div className="row-wrap">
-            <StatusBadge label={`Epoch ${status.epoch}`} tone="cyan" />
-            <StatusBadge label={status.state} pulse />
-            <Countdown t0={status.t0} serverTime={status.server_time} />
-          </div>
-        )
-      }
-    >
+    <NavShell rightMeta={status && <Countdown t0={status.t0} serverTime={status.server_time} />}>
       <div className="trustee-container stack-md">
+        <header className="page-header">
+          <div>
+            <h1 className="page-title">Trustee approvals</h1>
+            <p className="page-desc">
+              Load your trustee card, then approve what HQ has asked for. Your private key stays on this device; only
+              signed approvals are sent.
+            </p>
+          </div>
+        </header>
+
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
         {epochMismatch && (
           <ErrorBanner
             error={{
               code: 'OLD_CARD',
-              message: `Old card: stored card is for epoch ${card.e}, but active epoch is ${status.epoch}. Forget this card and scan a new one.`,
+              message: `This card is for epoch ${card.e}, but epoch ${status.epoch} is active. Remove it and load your current card.`,
             }}
           />
         )}
 
         {notice && (
-          <div className="banner banner-success">
-            <div className="row-wrap">
-              <CheckCircle2 size={17} />
-              <span>{notice}</span>
-            </div>
+          <div className="banner banner-success row-wrap" role="status">
+            <CheckCircle2 size={16} aria-hidden="true" /> {notice}
           </div>
         )}
 
-        {/* 1. Card Scan / Device Key */}
-        <GlassCard
-          title="1. Trustee Card"
-          subtitle="Scan your printed QR card (Ed25519 key stays on this phone)"
-          icon={KeyRound}
-        >
+        <GlassCard title="Your card" subtitle={card ? undefined : 'Scan the QR code on your printed trustee card.'}>
           {card ? (
             <div className="stack-md">
               <div className="row-between">
                 <div>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>
-                    Trustee {card.i}, epoch {card.e}
+                  <div style={{ fontSize: 17, fontWeight: 600 }}>
+                    Trustee {card.i} · epoch {card.e}
                   </div>
                   <div className="row-wrap" style={{ marginTop: 6 }}>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>TrusteePub:</span>
+                    <span className="muted" style={{ fontSize: 13 }}>
+                      Key fingerprint
+                    </span>
                     <HashText value={(card?.k && pubFpr) || 'Computing…'} allowExpand={false} />
                   </div>
                 </div>
@@ -398,27 +386,28 @@ export default function TrusteePortal() {
               </div>
 
               <div className="row-wrap">
-                <button type="button" className="btn btn-sm btn-danger" onClick={handleForgetCard}>
-                  <Trash2 size={14} /> Forget card
-                </button>
                 <button type="button" className="btn btn-sm" onClick={loadStatus}>
-                  <RefreshCw size={14} /> Refresh status
+                  <RefreshCw size={14} aria-hidden="true" /> Refresh
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={handleForgetCard}>
+                  <Trash2 size={14} aria-hidden="true" /> Forget card
                 </button>
               </div>
               {isMockMode() && (
-                <div className="stack-sm">
-                  <span style={{ fontSize: 11, color: 'var(--amber-bright)' }}>
-                    Demo mock helper — switch trustee identity to test 3/3 quorum:
+                <div className="row-wrap">
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    Demo: act as trustee
                   </span>
-                  <div className="row-wrap">
+                  <div className="segmented" role="group" aria-label="Demo trustee">
                     {[1, 2, 3, 4, 5].map((idx) => (
                       <button
                         key={idx}
                         type="button"
-                        className={`btn btn-sm ${Number(card.i) === idx ? 'btn-primary' : 'btn-amber'}`}
+                        className={Number(card.i) === idx ? 'active' : ''}
+                        aria-pressed={Number(card.i) === idx}
                         onClick={() => handleLoadMockCard(idx)}
                       >
-                        T{idx}
+                        {idx}
                       </button>
                     ))}
                   </div>
@@ -427,29 +416,28 @@ export default function TrusteePortal() {
             </div>
           ) : (
             <div className="stack-md">
-              <div className="row-wrap">
-                {!scanning ? (
-                  <button type="button" className="btn btn-primary btn-block" onClick={handleStartScan}>
-                    <Camera size={16} /> Scan Trustee QR Card
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-danger btn-block" onClick={handleStopScan}>
-                    Stop Camera Scanner
-                  </button>
-                )}
-              </div>
+              {!scanning ? (
+                <button type="button" className="btn btn-primary btn-block" onClick={handleStartScan}>
+                  <Camera size={16} aria-hidden="true" /> Scan card
+                </button>
+              ) : (
+                <button type="button" className="btn btn-block" onClick={handleStopScan}>
+                  Stop camera
+                </button>
+              )}
 
               {scanning && <div id="trustee-qr-reader" className="qr-scanner-box" />}
 
               <div>
                 <label className="field-label" htmlFor="manual-card-json">
-                  Or paste card JSON manually
+                  No camera? Paste the card text
                 </label>
                 <textarea
                   id="manual-card-json"
-                  className="textarea"
+                  className="textarea font-mono"
                   style={{ minHeight: 88 }}
-                  placeholder='{"t":"trustee","e":7,"i":1,"k":"...","rs":"...","as":"..."}'
+                  spellCheck={false}
+                  autoComplete="off"
                   value={manualJson}
                   onChange={(e) => setManualJson(e.target.value)}
                 />
@@ -460,15 +448,11 @@ export default function TrusteePortal() {
                     disabled={!manualJson.trim()}
                     onClick={() => handleParsedCardText(manualJson)}
                   >
-                    <Upload size={14} /> Load pasted card
+                    <Upload size={14} aria-hidden="true" /> Load pasted card
                   </button>
                   {isMockMode() && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-amber"
-                      onClick={() => handleLoadMockCard()}
-                    >
-                      Demo: Load Mock Trustee Card
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleLoadMockCard()}>
+                      Use a demo card
                     </button>
                   )}
                 </div>
@@ -477,18 +461,16 @@ export default function TrusteePortal() {
           )}
         </GlassCard>
 
-        {/* 2. Approve Release */}
         <GlassCard
-          title="2. Approve Release"
-          subtitle="Submits your signed release share (rs) to arm T0 paper release"
-          icon={CheckCircle2}
+          title="Approve release"
+          subtitle="Papers open at the release time once 3 trustees approve."
         >
           <div className="stack-md">
             <QuorumMeter
-              label="Release Quorum"
+              label="Release"
               count={status?.quorum?.release ?? 0}
               threshold={status?.threshold ?? 3}
-              armedLabel={status?.tokens_ready ? 'RELEASE OPEN' : 'ARMED'}
+              armedLabel={status?.tokens_ready ? 'Open' : 'Armed'}
             />
             <button
               type="button"
@@ -497,80 +479,63 @@ export default function TrusteePortal() {
               onClick={handleApproveRelease}
             >
               {status?.tokens_ready
-                ? 'Release Already Open'
+                ? 'Release is open'
                 : busyAction === 'release'
-                  ? 'Signing & Sending…'
-                  : 'Approve Release (Sign Share)'}
+                  ? 'Signing…'
+                  : 'Approve release'}
             </button>
           </div>
         </GlassCard>
 
-        {/* 3. Approve v2 Switch */}
         <GlassCard
-          title="3. Emergency v2 Switch"
-          subtitle="Revokes v1 and switches to Group B (v2). Refused once release opens."
-          icon={ShieldAlert}
+          title="Switch to version 2"
+          subtitle="Only if version 1 may have leaked. Revokes version 1; not possible once the release is open."
         >
           <div className="stack-md">
             <QuorumMeter
-              label="v2 Compromise Switch"
+              label="Switch"
               count={status?.quorum?.switch ?? 0}
               threshold={status?.threshold ?? 3}
-              armedLabel="v2 ACTIVE"
+              armedLabel="Version 2 active"
             />
             <button
               type="button"
               className="btn btn-amber btn-block"
-              disabled={
-                !card ||
-                epochMismatch ||
-                Boolean(busyAction) ||
-                status?.active_version === 2 ||
-                ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
-              }
+              disabled={!card || epochMismatch || Boolean(busyAction) || status?.active_version === 2 || releaseOpenish}
               onClick={handleSwitchV2}
             >
               {status?.active_version === 2
-                ? 'v2 Already Active'
-                : ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
-                  ? 'Switch Locked (Release Already Open)'
+                ? 'Version 2 is active'
+                : releaseOpenish
+                  ? 'Not possible after release'
                   : busyAction === 'switch'
-                    ? 'Signing Vote…'
-                    : 'Approve v2 Switch (Revoke v1)'}
+                    ? 'Signing…'
+                    : 'Approve switch to version 2'}
             </button>
           </div>
         </GlassCard>
 
-        {/* 4. Open Archive for Forensics */}
         <GlassCard
-          title="4. Open Archive for Forensics"
-          subtitle="One-tap leak drill approval: submits your archive share (as)"
-          icon={Archive}
+          title="Open archive"
+          subtitle="Lets analysts trace a leaked paper. Approve only when HQ asks."
         >
           <div className="stack-md">
             <QuorumMeter
-              label="Archive Quorum"
+              label="Archive"
               count={status?.quorum?.archive ?? 0}
               threshold={status?.threshold ?? 3}
-              armedLabel="ARCHIVE OPEN"
+              armedLabel="Open"
             />
             <button
               type="button"
-              className="btn btn-violet btn-lg btn-block"
+              className="btn btn-block"
               disabled={!card || epochMismatch || Boolean(busyAction)}
               onClick={handleApproveArchive}
             >
-              {busyAction === 'archive' ? 'Signing & Sending…' : 'Approve Archive Open (1-Tap)'}
+              {busyAction === 'archive' ? 'Signing…' : 'Approve archive opening'}
             </button>
           </div>
         </GlassCard>
-
-        <div className="banner banner-info">
-          <span>
-            <strong>Signing guarantee:</strong> Your <code>TrusteeKey</code> seed never leaves this
-            device. Only Ed25519 request signatures and the selected share are transmitted.
-          </span>
-        </div>
       </div>
     </NavShell>
   );

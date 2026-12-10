@@ -1,39 +1,26 @@
 import { memo } from 'react';
 
 /**
- * Translucent glass HUD card: corner brackets, cursor-tracking specular rim
- * (pointer vars are set by NavShell without re-rendering), optional mono eyebrow.
+ * Content card: solid surface, title, optional one-line description and header actions.
+ * (Name kept for compatibility with existing pages.)
  */
 export const GlassCard = memo(function GlassCard({
-  eyebrow,
   title,
   subtitle,
   icon: Icon,
   actions,
   tone = 'default',
-  interactive = false,
   className = '',
   children,
 }) {
   const toneClass =
-    tone === 'danger'
-      ? 'glass-card-danger'
-      : tone === 'success'
-        ? 'glass-card-success'
-        : '';
+    tone === 'danger' ? 'glass-card-danger' : tone === 'success' ? 'glass-card-success' : '';
 
   return (
-    <section
-      className={`glass-card ${interactive ? 'glass-card-interactive' : ''} ${toneClass} ${className}`.trim()}
-    >
+    <section className={`glass-card ${toneClass} ${className}`.trim()}>
       {(title || actions) && (
         <header className="card-header">
           <div style={{ minWidth: 0 }}>
-            {eyebrow && (
-              <div className="hud-eyebrow" style={{ marginBottom: 8 }}>
-                {eyebrow}
-              </div>
-            )}
             {title && (
               <h2 className="card-title">
                 {Icon && (
@@ -44,11 +31,7 @@ export const GlassCard = memo(function GlassCard({
                 <span>{title}</span>
               </h2>
             )}
-            {subtitle && (
-              <p className="card-subtitle" style={Icon ? undefined : { paddingLeft: 0 }}>
-                {subtitle}
-              </p>
-            )}
+            {subtitle && <p className="card-subtitle">{subtitle}</p>}
           </div>
           {actions && <div className="row-wrap">{actions}</div>}
         </header>

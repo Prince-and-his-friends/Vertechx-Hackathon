@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { AlertOctagon, AlertTriangle, Info, X } from 'lucide-react';
+import { humanize } from '../lib/labels.js';
 
 function formatClockTime(unixSec) {
   if (!unixSec) return '';
@@ -10,91 +11,75 @@ function formatClockTime(unixSec) {
   });
 }
 
+const TITLES = {
+  TAMPER_DETECTED: 'Tamper detected',
+  BAD_SHARE: 'Approval rejected',
+  DUPLICATE: 'Already approved',
+  ARCHIVE_CLOSED: 'Archive sealed',
+  WRONG_STATE: 'Not available at this stage',
+  NOT_AUTHENTICATED: 'Signed out',
+  RATE_LIMITED: 'Too many attempts',
+  OLD_CARD: 'Old card',
+  BAD_CARD: 'Card not recognised',
+  SCAN_ERROR: 'Camera unavailable',
+};
+
 function friendlyErrorText(error) {
   if (!error) return null;
-  const code = error.code;
   const extra = error.extra || {};
 
-  switch (code) {
+  switch (error.code) {
     case 'RELEASE_NOT_BEFORE_T0':
-      return `Quorum met. Release opens at T0 (${formatClockTime(extra.t0)}).`;
+      return `Quorum met. Release opens at ${formatClockTime(extra.t0) || 'the release time'}.`;
     case 'TAMPER_DETECTED': {
       const leaves = Array.isArray(extra.bad_leaves) ? extra.bad_leaves : [];
-      const leafText = leaves
-        .map((l) => `Center ${l.center} v${l.version}`)
-        .join(', ');
+      const leafText = leaves.map((l) => `Center ${l.center} v${l.version}`).join(', ');
       return leafText
-        ? `Merkle framing alert: integrity mismatch detected on ${leafText}. Forensic attribution is blocked.`
-        : error.message || 'Merkle integrity check failed. Forensic attribution is blocked.';
+        ? `Integrity check failed for ${leafText}. Leak tracing is blocked.`
+        : error.message || 'Integrity check failed. Leak tracing is blocked.';
     }
     case 'BAD_SHARE':
       return 'The combined key did not match the published key; all pending shares were cleared.';
     case 'DUPLICATE':
       return 'This trustee already submitted a share for the current quorum.';
     case 'ARCHIVE_CLOSED':
-      return 'The sealed archive is closed. Collect 3 of 5 archive shares from trustees to open forensics.';
+      return 'The archive opens after 3 of 5 archive shares from trustees.';
     case 'WRONG_STATE':
-      return `${error.message || 'Action not allowed in the current state.'}${
-        extra.state ? ` (Current state: ${extra.state})` : ''
+      return `${error.message || 'This action is not available right now.'}${
+        extra.state ? ` Current stage: ${humanize(extra.state)}.` : ''
       }`;
     case 'NOT_AUTHENTICATED':
-      return 'Authentication required or session expired. Please sign in again.';
+      return 'Your session ended. Sign in again.';
     default:
       return error.message || String(error);
   }
 }
 
-/**
- * Displays typed ApiError or plain error messages with appropriate ASTRA alert styling.
- */
-export const ErrorBanner = memo(function ErrorBanner({
-  error,
-  onDismiss,
-  tone,
-  className = '',
-}) {
+/** Typed API errors and plain error messages, in plain language. */
+export const ErrorBanner = memo(function ErrorBanner({ error, onDismiss, tone, className = '' }) {
   if (!error) return null;
 
   const code = error.code;
   const isTamper = code === 'TAMPER_DETECTED';
   const resolvedTone =
     tone ||
-    (isTamper || code === 'BAD_SHARE' || code === 'NOT_AUTHENTICATED'
-      ? 'error'
-      : code === 'RELEASE_NOT_BEFORE_T0' || code === 'DUPLICATE' || code === 'ARCHIVE_CLOSED'
-        ? 'warn'
-        : 'error');
-
-  const Icon =
-    resolvedTone === 'info'
-      ? Info
-      : resolvedTone === 'warn'
-        ? AlertTriangle
-        : AlertOctagon;
+    (code === 'RELEASE_NOT_BEFORE_T0' || code === 'DUPLICATE' || code === 'ARCHIVE_CLOSED' ? 'warn' : 'error');
+  const Icon = resolvedTone === 'info' ? Info : resolvedTone === 'warn' ? AlertTriangle : AlertOctagon;
+  const title = TITLES[code];
 
   return (
     <div
       role="alert"
-      className={`banner banner-${resolvedTone} ${isTamper ? 'tamper-alert-shell' : ''} ${className}`.trim()}
+      data-code={code || undefined}
+      className={`banner banner-${resolvedTone} banner-row ${isTamper ? 'tamper-alert-shell' : ''} ${className}`.trim()}
     >
-      <div className="row-wrap" style={{ alignItems: 'flex-start', gap: 10 }}>
-        <Icon size={18} style={{ flexShrink: 0, marginTop: 1 }} />
-        <div className="stack-sm" style={{ gap: 2 }}>
-          {code && (
-            <span className="font-mono" style={{ fontSize: 11, fontWeight: 700, opacity: 0.9 }}>
-              {code}
-            </span>
-          )}
-          <span>{friendlyErrorText(error)}</span>
-        </div>
+      <Icon size={18} className="banner-icon" aria-hidden="true" />
+      <div className="banner-body">
+        {title && <strong className="banner-title">{title}</strong>}
+        <span>{friendlyErrorText(error)}</span>
       </div>
       {onDismiss && (
-        <button
-          type="button"
-          className="hash-icon-btn"
-          onClick={onDismiss}
-          aria-label="Dismiss message"
-        >
+        <button type="button" className="hash-icon-btn" onClick={onDismiss} aria-label="Dismiss message">
           <X size={16} />
         </button>
       )}

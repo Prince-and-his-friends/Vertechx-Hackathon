@@ -1,15 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Shield } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 
-/**
- * Animated 0..threshold quorum progress meter.
- * Plays the unlock glow transition when crossing into the armed state (2/3 -> 3/3).
- */
+/** Approval progress toward a k-of-n quorum. Plays a short confirm animation when it completes. */
 export const QuorumMeter = memo(function QuorumMeter({
   label,
   count = 0,
   threshold = 3,
-  armedLabel = 'ARMED',
+  armedLabel = 'Armed',
   description,
 }) {
   const armed = count >= threshold;
@@ -27,43 +24,33 @@ export const QuorumMeter = memo(function QuorumMeter({
     return undefined;
   }, [armed]);
 
-  const pips = Array.from({ length: threshold }, (_, idx) => idx < count);
+  const shown = Math.min(count, threshold);
 
   return (
     <div
-      className={`quorum-shell ${armed ? 'quorum-shell-armed' : ''} ${
-        justUnlocked ? 'animate-quorum-unlock' : ''
-      }`.trim()}
+      className={`quorum-shell ${armed ? 'quorum-shell-armed' : ''} ${justUnlocked ? 'animate-quorum-unlock' : ''}`.trim()}
     >
-      <div className="row-between">
-        <div className="row-wrap" style={{ gap: 6 }}>
-          {armed ? (
-            <CheckCircle2 size={16} style={{ color: 'var(--green)' }} />
-          ) : (
-            <Shield size={16} style={{ color: 'var(--cyan)' }} />
-          )}
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
-        </div>
-        <span
-          className={`badge ${armed ? 'badge-green' : 'badge-cyan'} font-mono`}
-          aria-live="polite"
-        >
-          {count}/{threshold} {armed ? `· ${armedLabel}` : ''}
+      <div className="quorum-head">
+        <span className="quorum-label">{label}</span>
+        <span className={`badge ${armed ? 'badge-green' : ''}`.trim()} aria-live="polite">
+          {armed && <CheckCircle2 size={13} aria-hidden="true" />}
+          {shown}/{threshold}
+          {armed ? ` · ${armedLabel}` : ''}
         </span>
       </div>
-
-      {description && (
-        <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{description}</p>
-      )}
-
-      <div className="quorum-pips" role="progressbar" aria-valuenow={count} aria-valuemin={0} aria-valuemax={threshold} aria-label={label}>
-        {pips.map((filled, idx) => (
-          <div
-            key={idx}
-            className={`quorum-pip ${filled ? (armed ? 'armed' : 'filled') : ''}`.trim()}
-          />
+      <div
+        className="quorum-pips"
+        role="progressbar"
+        aria-valuenow={shown}
+        aria-valuemin={0}
+        aria-valuemax={threshold}
+        aria-label={label}
+      >
+        {Array.from({ length: threshold }, (_, idx) => (
+          <div key={idx} className={`quorum-pip ${idx < shown ? (armed ? 'armed' : 'filled') : ''}`.trim()} />
         ))}
       </div>
+      {description && <p className="quorum-desc">{description}</p>}
     </div>
   );
 });

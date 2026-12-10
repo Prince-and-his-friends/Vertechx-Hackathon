@@ -1,26 +1,16 @@
 import { memo } from 'react';
 
-/**
- * Animated byte-budget meter (GPU transform: scaleX) e.g. 116 / 200 B.
- */
-export const ByteMeter = memo(function ByteMeter({
-  bytes = 116,
-  limit = 200,
-  chars,
-  label = 'Offline release payload',
-}) {
+/** Size of the signed release token against its budget (it must fit one SMS). */
+export const ByteMeter = memo(function ByteMeter({ bytes = 116, limit = 200, chars, label = 'Token size' }) {
   const ratio = Math.min(1, Math.max(0, bytes / limit));
   const withinBudget = bytes <= limit;
 
   return (
     <div className="stack-sm">
-      <div className="row-between" style={{ fontSize: 12 }}>
-        <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{label}</span>
-        <span
-          className="font-mono"
-          style={{ color: withinBudget ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}
-        >
-          {bytes} / {limit} B{chars ? ` (${chars} chars)` : ''}
+      <div className="row-between" style={{ fontSize: 13 }}>
+        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+        <span className="tabular" style={{ color: withinBudget ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+          {bytes} / {limit} B{chars ? ` · ${chars} chars` : ''}
         </span>
       </div>
       <div
@@ -33,12 +23,7 @@ export const ByteMeter = memo(function ByteMeter({
       >
         <div
           className="meter-fill"
-          style={{
-            transform: `scaleX(${ratio})`,
-            background: withinBudget
-              ? 'linear-gradient(90deg, var(--cyan), var(--green))'
-              : 'var(--red)',
-          }}
+          style={{ width: `${ratio * 100}%`, background: withinBudget ? 'var(--green)' : 'var(--red)' }}
         />
       </div>
     </div>

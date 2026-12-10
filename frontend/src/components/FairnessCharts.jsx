@@ -1,152 +1,146 @@
 import { memo, useMemo, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { Chart3D } from './Chart3D.jsx';
+import { DEFAULT_COLORS } from './chartUtils.js';
 import { GlassCard } from './GlassCard.jsx';
 import { Skeleton } from './Skeleton.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 
-/**
- * Lazy-loaded Recharts visualizations for IRT balance and setter exposure (≤ 6 cap).
- */
+const THETAS = ['-1', '0', '1'];
+const ABILITY = ['Low ability', 'Average', 'High ability'];
+const VERSIONS = ['Version 1', 'Version 2'];
+const SPREAD_TARGET = 0.5;
+const SETTER_LIMIT = 6;
+const fmt2 = (v) => Number(v).toFixed(2);
+const fmtInt = (v) => String(Math.round(Number(v)));
+
+function legendFor(activeVersion, anyOver, overLabel) {
+  const items = VERSIONS.map((label, i) => ({
+    label: activeVersion === i + 1 ? `${label} (in use)` : label,
+    color: DEFAULT_COLORS[i],
+  }));
+  if (anyOver) items.push({ label: overLabel, color: 'var(--red)' });
+  return items;
+}
+
+/** Fairness evidence for the current epoch: difficulty balance and setter exposure. */
 const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 1 }) {
   const [exposureVersion, setExposureVersion] = useState(null);
   const shownVersion = exposureVersion ?? activeVersion;
 
-  const irtChartData = useMemo(() => {
-    const v1 = fairness?.versions?.['1']?.theta;
-    const v2 = fairness?.versions?.['2']?.theta;
-    const sens = fairness?.sensitivity?.worst;
-    if (!v1) return [];
-    return ['-1', '0', '1'].map((theta) => ({
-      theta: `θ = ${theta}`,
-      v1Min: v1[theta]?.min ?? 0,
-      v1Max: v1[theta]?.max ?? 0,
-      v1Spread: v1[theta]?.spread ?? 0,
-      v2Min: v2?.[theta]?.min ?? 0,
-      v2Max: v2?.[theta]?.max ?? 0,
-      v2Spread: v2?.[theta]?.spread ?? 0,
-      sensWorst: sens?.[theta] ?? null,
-    }));
+  const balance = useMemo(() => {
+    const versions = fairness?.versions;
+    if (!versions?.['1']?.theta) return null;
+    const cells = ['1', '2'].map((v) => THETAS.map((t) => versions?.[v]?.theta?.[t] ?? null));
+    const values = cells.map((row) => row.map((cell) => Number(cell?.spread ?? 0)));
+    const maxSpread = Math.max(...values.flat());
+    const worstBy = fairness?.sensitivity?.worst || null;
+    const worst = worstBy ? Math.max(...Object.values(worstBy).map(Number)) : null;
+    return {
+      cells,
+      values,
+      maxSpread,
+      worstBy,
+      worst,
+      runs: fairness?.sensitivity?.runs,
+      yMax: Math.ceil(Math.max(0.6, maxSpread * 1.15) * 10) / 10,
+    };
   }, [fairness]);
 
-  const maxSpread = useMemo(() => {
-    const spreads = irtChartData.flatMap((d) => [d.v1Spread, d.v2Spread]);
-    return spreads.length ? Math.max(...spreads) : 0;
-  }, [irtChartData]);
+  const exposure = useMemo(() => {
+    const lists = ['1', '2'].map((v) => fairness?.setter_exposure?.[v] || []);
+    const n = Math.max(lists[0].length, lists[1].length);
+    if (!n) return null;
+    const padded = lists.map((list) => Array.from({ length: n }, (_, i) => list[i] ?? null));
+    const values = padded.map((list) => list.map((item) => Number(item?.max_in_any_paper ?? 0)));
+    return {
+      values,
+      cols: Array.from({ length: n }, (_, i) => String(i + 1)),
+      colLabels: padded.map((list) => list.map((item) => (item ? `S${item.setter}` : ''))),
+      highest: values.map((row) => Math.max(...row)),
+      yMax: Math.max(8, Math.ceil(Math.max(...values.flat()) * 1.2)),
+    };
+  }, [fairness]);
 
-  const setterChartData = useMemo(() => {
-    const list = fairness?.setter_exposure?.[String(shownVersion)] || [];
-    return list.map((item) => ({
-      setter: `S${item.setter}`,
-      max: item.max_in_any_paper,
-    }));
-  }, [fairness, shownVersion]);
+  const shownIdx = shownVersion - 1;
+  const shownHighest = exposure?.highest[shownIdx] ?? 0;
+  const atHighest = exposure
+    ? exposure.colLabels[shownIdx].filter((_, i) => exposure.values[shownIdx][i] === shownHighest && shownHighest > 0)
+    : [];
 
   return (
     <div className="grid-hud grid-hud-2">
       <GlassCard
-        title="IRT Difficulty Balance (θ = −1, 0, +1)"
-        subtitle="Expected score min/max across 1,000 papers vs ≤ 0.5 spread target"
-        icon={BarChart3}
+        title="Difficulty balance"
+        subtitle="How much the expected score differs between papers, for students of each ability level. Lower is fairer."
         actions={
-          <div className="row-wrap">
-            <StatusBadge
-              label={`Max Spread: ${maxSpread.toFixed(2)} (≤ 0.50)`}
-              tone={maxSpread <= 0.5 ? 'green' : 'red'}
-            />
-            {fairness?.sensitivity && (
+          balance && (
+            <div className="row-wrap">
               <StatusBadge
-                label={`Sensitivity: ${Math.max(
-                  ...Object.values(fairness.sensitivity.worst || {}),
-                ).toFixed(2)} (${fairness.sensitivity.runs} runs)`}
-                tone="violet"
+                label={`Max spread ${fmt2(balance.maxSpread)}`}
+                tone={balance.maxSpread <= SPREAD_TARGET ? 'green' : 'red'}
               />
-            )}
-          </div>
+              {balance.worst != null && (
+                <StatusBadge label={`Worst case ${fmt2(balance.worst)} (${balance.runs} runs)`} tone="cyan" />
+              )}
+            </div>
+          )
         }
       >
-        {irtChartData.length > 0 ? (
+        {balance ? (
           <div className="stack-md">
-            <div style={{ width: '100%', height: 220 }}>
-              <ResponsiveContainer>
-                <LineChart data={irtChartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
-                  <CartesianGrid stroke="rgba(56,189,248,0.12)" strokeDasharray="3 3" />
-                  <XAxis dataKey="theta" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={12} domain={['auto', 'auto']} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0b1120',
-                      border: '1px solid rgba(34,211,238,0.4)',
-                      borderRadius: 10,
-                      fontSize: 12,
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line type="monotone" dataKey="v1Min" name="v1 Min" stroke="#22d3ee" strokeWidth={2} />
-                  <Line type="monotone" dataKey="v1Max" name="v1 Max" stroke="#38bdf8" strokeWidth={2} strokeDasharray="4 2" />
-                  <Line type="monotone" dataKey="v2Min" name="v2 Min" stroke="#8b5cf6" strokeWidth={2} />
-                  <Line type="monotone" dataKey="v2Max" name="v2 Max" stroke="#fbbf24" strokeWidth={2} strokeDasharray="4 2" />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="table-wrap">
-              <table className="hud-table">
-                <thead>
-                  <tr>
-                    <th>Ability</th>
-                    <th>v1 Range</th>
-                    <th>v1 Spread</th>
-                    <th>v2 Range</th>
-                    <th>v2 Spread</th>
-                    {fairness?.sensitivity?.worst && <th>Sensitivity</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {irtChartData.map((row) => (
-                    <tr key={row.theta}>
-                      <td className="font-mono">{row.theta}</td>
-                      <td className="font-mono">{row.v1Min.toFixed(2)}–{row.v1Max.toFixed(2)}</td>
-                      <td
-                        className="font-mono"
-                        style={{
-                          color: row.v1Spread <= 0.5 ? 'var(--green)' : 'var(--red)',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {row.v1Spread.toFixed(2)}
-                      </td>
-                      <td className="font-mono">{row.v2Min.toFixed(2)}–{row.v2Max.toFixed(2)}</td>
-                      <td
-                        className="font-mono"
-                        style={{
-                          color: row.v2Spread <= 0.5 ? 'var(--green)' : 'var(--red)',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {row.v2Spread.toFixed(2)}
-                      </td>
-                      {fairness?.sensitivity?.worst && (
-                        <td className="font-mono" style={{ color: '#c4b5fd', fontWeight: 600 }}>
-                          {row.sensWorst !== null ? Number(row.sensWorst).toFixed(2) : '—'}
-                        </td>
-                      )}
+            <Chart3D
+              rows={VERSIONS}
+              cols={ABILITY}
+              values={balance.values}
+              yMax={balance.yMax}
+              threshold={SPREAD_TARGET}
+              thresholdLabel="Target 0.50"
+              format={fmt2}
+              overLabel="above target"
+              height={260}
+              legend={legendFor(activeVersion, balance.maxSpread > SPREAD_TARGET, 'Above target')}
+              ariaLabel={`Expected-score spread by ability for both versions. Highest ${fmt2(balance.maxSpread)}; target 0.50 or less.`}
+            />
+            <details className="chart-data">
+              <summary>Show data</summary>
+              <div className="table-wrap">
+                <table className="hud-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Ability</th>
+                      <th scope="col">Version 1 range</th>
+                      <th scope="col">Spread</th>
+                      <th scope="col">Version 2 range</th>
+                      <th scope="col">Spread</th>
+                      {balance.worstBy && <th scope="col">Worst case</th>}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {THETAS.map((theta, i) => (
+                      <tr key={theta}>
+                        <th scope="row">
+                          {ABILITY[i]} <span className="muted">(θ {theta === '1' ? '+1' : theta.replace('-', '−')})</span>
+                        </th>
+                        {balance.cells.map((row, v) => (
+                          <SpreadCells key={v} cell={row[i]} />
+                        ))}
+                        {balance.worstBy && (
+                          <td className="tabular">
+                            {balance.worstBy[theta] != null ? fmt2(balance.worstBy[theta]) : '–'}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {balance.worstBy && (
+                <p className="chart-note">
+                  Worst case is the largest spread over {balance.runs} runs with every question&apos;s difficulty shifted
+                  by up to ±0.5.
+                </p>
+              )}
+            </details>
           </div>
         ) : (
           <Skeleton lines={4} height={24} />
@@ -154,48 +148,45 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
       </GlassCard>
 
       <GlassCard
-        title={`Setter Exposure (v${shownVersion})`}
-        subtitle="Maximum questions contributed by any setter to a single paper (hard cap = 6)"
-        icon={BarChart3}
+        title="Setter exposure"
+        subtitle="The most questions any one setter contributed to a single paper. The limit is 6."
         actions={
-          <div className="row-wrap">
+          <div className="segmented" role="group" aria-label="Version shown">
             {[1, 2].map((v) => (
               <button
                 key={v}
                 type="button"
-                className={`btn btn-sm ${shownVersion === v ? 'btn-primary' : 'btn-ghost'}`}
+                className={shownVersion === v ? 'active' : ''}
+                aria-pressed={shownVersion === v}
                 onClick={() => setExposureVersion(v)}
               >
-                v{v}
+                Version {v}
               </button>
             ))}
           </div>
         }
       >
-        {setterChartData.length > 0 ? (
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer>
-              <BarChart data={setterChartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid stroke="rgba(56,189,248,0.12)" strokeDasharray="3 3" />
-                <XAxis dataKey="setter" stroke="#94a3b8" fontSize={11} />
-                <YAxis stroke="#94a3b8" fontSize={12} domain={[0, 8]} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0b1120',
-                    border: '1px solid rgba(34,211,238,0.4)',
-                    borderRadius: 10,
-                    fontSize: 12,
-                  }}
-                />
-                <ReferenceLine
-                  y={6}
-                  stroke="#ef4444"
-                  strokeDasharray="4 4"
-                  label={{ value: 'Cap = 6', fill: '#fca5a5', fontSize: 11, position: 'insideTopRight' }}
-                />
-                <Bar dataKey="max" name="Max Q/Paper" fill="#22d3ee" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+        {exposure ? (
+          <div className="stack-md">
+            <Chart3D
+              rows={VERSIONS}
+              cols={exposure.cols}
+              colLabels={exposure.colLabels}
+              values={exposure.values}
+              yMax={exposure.yMax}
+              threshold={SETTER_LIMIT}
+              thresholdLabel="Limit 6"
+              format={fmtInt}
+              overLabel="over the limit"
+              highlightRow={shownIdx}
+              height={260}
+              legend={legendFor(activeVersion, Math.max(...exposure.highest) > SETTER_LIMIT, 'Over the limit')}
+              ariaLabel={`Questions per setter in one paper, version ${shownVersion}. Highest ${shownHighest}; limit 6.`}
+            />
+            <p className="chart-note">
+              Version {shownVersion}: highest is {shownHighest} of {SETTER_LIMIT}
+              {atHighest.length > 0 && atHighest.length <= 4 ? ` (${atHighest.join(', ')})` : ''}.
+            </p>
           </div>
         ) : (
           <Skeleton lines={4} height={24} />
@@ -204,5 +195,27 @@ const FairnessCharts = memo(function FairnessCharts({ fairness, activeVersion = 
     </div>
   );
 });
+
+function SpreadCells({ cell }) {
+  if (!cell) {
+    return (
+      <>
+        <td>–</td>
+        <td>–</td>
+      </>
+    );
+  }
+  const ok = Number(cell.spread) <= SPREAD_TARGET;
+  return (
+    <>
+      <td className="tabular">
+        {fmt2(cell.min)} to {fmt2(cell.max)}
+      </td>
+      <td className="tabular" style={{ color: ok ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+        {fmt2(cell.spread)}
+      </td>
+    </>
+  );
+}
 
 export default FairnessCharts;

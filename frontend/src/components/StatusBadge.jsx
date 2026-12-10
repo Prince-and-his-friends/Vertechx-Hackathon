@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { STATE_LABELS } from '../lib/labels.js';
 
 const STATE_TONES = {
   INIT: 'badge',
@@ -29,9 +30,14 @@ export const StatusBadge = memo(function StatusBadge({
   className = '',
 }) {
   const resolvedTone = tone ? `badge-${tone}` : STATE_TONES[label] || 'badge';
+  const text = STATE_LABELS[label] ?? label;
 
   return (
-    <span className={`badge ${resolvedTone} ${className}`.trim()}>
+    <span
+      className={`badge ${resolvedTone} ${className}`.trim()}
+      title={text !== label ? label : undefined}
+      data-state={text !== label ? label : undefined}
+    >
       {pulse && (
         <span
           className="live-dot"
@@ -39,7 +45,7 @@ export const StatusBadge = memo(function StatusBadge({
           aria-hidden="true"
         />
       )}
-      <span>{label}</span>
+      <span>{text}</span>
     </span>
   );
 });

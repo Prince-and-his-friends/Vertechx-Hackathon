@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Check } from 'lucide-react';
+import { humanize } from '../lib/labels.js';
 
 const STAGES = [
   'INIT',
@@ -13,7 +14,8 @@ const STAGES = [
 ];
 
 /**
- * Compact 8-stage ceremony lifecycle rail so judges see the current state at a glance.
+ * Eight-stage exam lifecycle stepper. Labels are plain language; the backend id is kept
+ * in data-state and the tooltip.
  */
 export const StatePipeline = memo(function StatePipeline({ currentState = 'INIT' }) {
   const activeIdx = STAGES.indexOf(currentState);
@@ -28,11 +30,13 @@ export const StatePipeline = memo(function StatePipeline({ currentState = 'INIT'
             key={stage}
             className={`pipeline-step ${done ? 'done' : ''} ${active ? 'active' : ''}`.trim()}
             aria-current={active ? 'step' : undefined}
+            data-state={stage}
+            title={stage}
           >
             <span className="pipeline-dot">
               {done ? <Check size={11} strokeWidth={3} /> : idx + 1}
             </span>
-            <span className="pipeline-label">{stage}</span>
+            <span className="pipeline-label">{humanize(stage)}</span>
           </div>
         );
       })}

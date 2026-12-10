@@ -10,14 +10,8 @@ function formatDuration(totalSec) {
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
-/**
- * Live countdown anchored to server_time so local clock drift does not skew T0.
- */
-export const Countdown = memo(function Countdown({
-  t0,
-  serverTime,
-  label = 'T0 Gate',
-}) {
+/** Live countdown to the release time, anchored to server time so local clock drift cannot skew it. */
+export const Countdown = memo(function Countdown({ t0, serverTime, label = 'Release' }) {
   const [elapsedSinceSync, setElapsedSinceSync] = useState(0);
   const [syncedAtServer, setSyncedAtServer] = useState(() => serverTime || 0);
 
@@ -30,22 +24,13 @@ export const Countdown = memo(function Countdown({
     return () => clearInterval(id);
   }, [serverTime]);
 
-  if (!t0) {
-    return (
-      <span className="badge font-mono">
-        <Clock size={12} /> {label}: —
-      </span>
-    );
-  }
+  const base =
+    serverTime && syncedAtServer === serverTime ? syncedAtServer + elapsedSinceSync : serverTime || syncedAtServer;
 
-  const base = serverTime && syncedAtServer === serverTime
-    ? syncedAtServer + elapsedSinceSync
-    : serverTime || syncedAtServer;
-
-  if (!base) {
+  if (!t0 || !base) {
     return (
-      <span className="badge font-mono">
-        <Clock size={12} /> {label}: —
+      <span className="badge">
+        <Clock size={12} aria-hidden="true" /> {label} time not set
       </span>
     );
   }
@@ -54,11 +39,9 @@ export const Countdown = memo(function Countdown({
   const open = remaining <= 0;
 
   return (
-    <span className={`badge ${open ? 'badge-green' : 'badge-amber'} font-mono`}>
-      <Clock size={12} />
-      <span>
-        {label}: {open ? 'T0 REACHED' : `T-${formatDuration(remaining)}`}
-      </span>
+    <span className={`badge tabular ${open ? 'badge-green' : 'badge-amber'}`} role="timer">
+      <Clock size={12} aria-hidden="true" />
+      {open ? `${label} time reached` : `${label} in ${formatDuration(remaining)}`}
     </span>
   );
 });

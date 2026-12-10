@@ -126,9 +126,8 @@ describe('CenterPWA rendering and helpers', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(html401).toContain('Center PWA · Center 401')
-    expect(html401).toContain('CENTER 401')
-    expect(html401).toContain('Center 401 (Offline)')
+    expect(html401).toContain('Exam center 401')
+    expect(html401).toContain('<h1')
 
     const htmlBad = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/center/999']}>
@@ -137,7 +136,7 @@ describe('CenterPWA rendering and helpers', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(htmlBad).toContain('BAD_CENTER')
+    expect(htmlBad).toContain('data-code="BAD_CENTER"')
   })
 
   test('validates center card JSON, center id, and 32-byte F', () => {
