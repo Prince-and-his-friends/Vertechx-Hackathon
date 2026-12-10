@@ -8,7 +8,7 @@
 ## Chronological Change History
 
 - **Step A (C1 target):** Implemented `backend/crypto_core.py`, `backend/gen_vectors.py`, generated `shared/test_vectors.json`, and added Step A unit tests in `backend/tests/test_crypto_release.py`. Cross-checked HKDF, AES-256-GCM, Ed25519, Merkle proof, and signed-request vectors against Node 24 WebCrypto.
-- **Step B & Step C (C2/C3 targets) + C0/C1 fixes:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (`verify_bearer(token)` for P's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` with P's `test_papers_forensics.py`. Resolved B's C1 `CROSS-TEAM REQUEST` (`T0_DELAY_S=2` race): when `TIMELOCK=off`, `setup_ceremony.run` sets `t0 = now + T0_DELAY_S` after heavy setup IO right before entering `MERKLE_ANCHORED`, and `test_crypto_release.py` uses a deterministic test clock so `T0_DELAY_S=2` tests never flake on slower CPUs.
+- **Step B & Step C (C2/C3 targets) + C0/C1 fixes + Hardening:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (`verify_bearer(token)` for P's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` with P's `test_papers_forensics.py`. Resolved B's C1 `CROSS-TEAM REQUEST` (`T0_DELAY_S=2` race): when `TIMELOCK=off`, `setup_ceremony.run` sets `t0 = now + T0_DELAY_S` after heavy setup IO right before entering `MERKLE_ANCHORED`, and `test_crypto_release.py` uses a deterministic test clock. Fixed server-restart recovery while `QUORUM_ARMED` in `release_routes.py` so trustees resubmitting shares after RAM loss re-hydrate `S` cleanly, and added boundary + multi-threaded SQLite WAL concurrency tests.
 
 ---
 
@@ -88,7 +88,7 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 ```powershell
 python -m pytest -v -s
 ```
-- **Result (Zaahid branch):** `16 passed in 4.67s` (`14/14` in `backend/tests/test_crypto_release.py` + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
+- **Result (Zaahid branch):** `18 passed` (`16/16` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, and concurrent WAL writes + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
 - **Combined 4-branch integration test (`zaahid` + `origin/prince` `f2b0fc2` + `origin/bhavaneeth` `b393e2d` + `origin/sanmay` `9d0c04b` in detached worktree):**
   - `pytest` across all 3 suites: **`24 passed in 15.89s`** (`14` Zaahid + `8` Prince + `2` Scaffold).
   - `node frontend/scripts/check_vectors.mjs`: **`PASS 14 / FAIL 0`** against `shared/test_vectors.json`.
