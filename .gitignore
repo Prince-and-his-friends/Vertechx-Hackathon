@@ -1,0 +1,15 @@
+artifacts/*
+!artifacts/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+.env
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store

@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>GHOST PAPER — Master Specification v6 (final)</title>
+<style>
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+* { box-sizing: border-box; }
+body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.6pt; line-height: 1.42; color: #1b1f24; margin: 0; }
+h1 { font-size: 20pt; margin: 0 0 2mm; letter-spacing: -0.3px; }
+h2 { font-size: 13pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 1.5px solid #1b1f24; page-break-after: avoid; }
+h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; page-break-after: avoid; }
+p { margin: 0 0 2mm; }
+ul, ol { margin: 0 0 2mm; padding-left: 5mm; }
+li { margin-bottom: 0.8mm; }
+ol { padding-left: 7mm; }
+table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 3mm; font-size: 8.6pt; page-break-inside: auto; }
+tr { page-break-inside: avoid; }
+th, td { border: 0.6px solid #b8bec6; padding: 1.3mm 1.8mm; text-align: left; vertical-align: top; }
+th { background: #eef1f4; font-weight: bold; }
+code, .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3pt; }
+pre { font-family: "DejaVu Sans Mono", monospace; font-size: 7.9pt; background: #f5f7f9; border: 0.6px solid #d3d8de; padding: 2.5mm; margin: 1.5mm 0 3mm; white-space: pre-wrap; page-break-inside: avoid; }
+.sub { color: #4a525c; font-size: 10pt; margin-bottom: 4mm; }
+.box { border: 1px solid #1b1f24; padding: 2.5mm 3mm; margin: 2mm 0 3mm; page-break-inside: avoid; }
+.note { border-left: 3px solid #8a6d00; background: #fbf7e8; padding: 2mm 3mm; margin: 2mm 0 3mm; page-break-inside: avoid; }
+.tag { display: inline-block; font-size: 7.6pt; font-weight: bold; padding: 0.2mm 1.5mm; border-radius: 2px; }
+.ok { background: #dff3e4; color: #145a28; }
+.part { background: #fff1cc; color: #7a5300; }
+.fix { background: #e3ecfb; color: #183f86; }
+.cor { background: #fbe3e3; color: #8a1f1f; }
+.small { font-size: 8.2pt; color: #4a525c; }
+.pb { page-break-before: always; }
+.two { display: flex; gap: 4mm; } .two > div { flex: 1; }
+.keep { page-break-inside: avoid; break-inside: avoid; }
+table.app { font-size: 7.9pt; } table.app td, table.app th { padding: 0.9mm 1.5mm; }
+</style></head><body>
+
+<h1>GHOST PAPER — Master Specification v6 (final)</h1>
+<div class="sub">Secure, resilient and traceable exam distribution · System design, architecture, tech stack and 20-hour build plan for a team of 4 · 10 December 2026</div>
+
+<div class="box">
+<b>What changed in v6 (frozen for the build).</b> A fourth review was checked point by point, and the whole spec was then audited end to end (Appendix A). The forensic rules were re-simulated on every preset. This is the last revision: anything learned while building goes in the README, not into a v7.
+<ul style="margin-bottom:0">
+<li><b>Audit checkpoints:</b> signed with a separate AuditKey, because SignKey comes from S, which is gone after the wipe and again after release. The Gist also gets AuditKey's fingerprint, and the chain head at EXAM_CLOSED (§7, §11).</li>
+<li><b>Time-lock:</b> a "Time-lock demo" button shows the lock live to every judge (§12). The spike comes first, and a degrade rule says when to fall back to the v4 policy gate (§13). Beacons pass an explicit BLS check (§4).</li>
+<li><b>Stated limits:</b> the browser client can be inspected through devtools (§11). Tiers measure the gap to the runner-up, not a probability of guilt (§9, §15).</li>
+<li><b>Final audit fixes:</b> the question bank and answer keys are sealed (v5 left them in plaintext on the server). Trustee approvals are really signed. A hard reset includes a card scan. Center keys are no longer registered over the network. The verdict rules have a defined order (§4, §8, §9, §10, §12).</li>
+</ul></div>
+
+<h2>1. Fixed conditions</h2>
+<table>
+<tr><th style="width:32%">Condition</th><th>How the design meets it</th></tr>
+<tr><td>500 centers, 20% (100) offline at release</td><td>Encrypted packages are pre-staged on every center. Offline centers receive only a release code (QR, SMS or voice).</td></tr>
+<tr><td>3,000 questions, 10 topics, 40 setters × 75</td><td>Synthetic bank with distinct wording per question. Setters are split into two groups of 20, with every topic covered by both groups.</td></tr>
+<tr><td>90 questions per paper, 9 per topic, <b>1 mark each</b>, ≤ 6 per setter</td><td>Hard constraints checked on all 1,000 papers (500 primary v1 + 500 reserve v2). The 3 easy / 4 medium / 2 hard split is a selection quota only; every question is worth 1 mark.</td></tr>
+<tr><td>5 trustees, ≥ 3 approvals, valid center credentials</td><td>Shamir 3-of-5, plus a drand time-lock to the beacon round R0 that matches T0. Unlocking a paper needs the quorum seed, the beacon value <i>and</i> the center's own secret. Even all 5 trustees together cannot open a paper before T0 (assumptions in §11).</td></tr>
+<tr><td>Offline unlock payload ≤ 200 bytes</td><td>QR/SMS token: 116 B raw, 155 Base64URL characters. Voice code: 20 B, 36 characters.</td></tr>
+</table>
+
+<div class="keep">
+<h2>2. Architecture</h2>
+<p>The system has four zones. One FastAPI process serves the API and the built PWA from a single HTTPS origin, so there are no CORS or mixed-content blocks.</p>
+<table>
+<tr><th style="width:20%">Zone</th><th style="width:40%">Does</th><th>Holds</th></tr>
+<tr><td><b>1. Setup ceremony</b><br><span class="small">offline, once</span></td><td>Generate and validate 1,000 papers → watermark options → draw T and time-lock it → encrypt → build the Merkle tree → sign and publish the root → split secrets → print center and trustee cards → wipe</td><td>Plaintext, S, A, the time-lock secret T, every F and every TrusteeKey, during setup only</td></tr>
+<tr><td><b>2. Quorum gateway</b><br><span class="small">FastAPI + SQLite WAL</span></td><td>State machine, RBAC, signed trustee requests, time-locked release, tokens, v2 switch, hash-chained audit log with AuditKey checkpoints</td><td>Encrypted packages, the sealed archive, public keys (SignKey's, every AuthPub and TrusteePub), the time-locked T, and AuditKey, its only long-term private key. S is in RAM only from arming (3 shares) until tokens are built at R0.</td></tr>
+<tr><td><b>3. Center PWA</b><br><span class="small">400 online, 100 offline</span></td><td>Sync the package and pins, accept the token, unwrap in RAM, render with watermark and seat code, run the timer, log a receipt</td><td>Its package (v1 + v2), its CenterSecret, pinned public key and Merkle root, all in IndexedDB</td></tr>
+<tr><td><b>4. Forensics</b><br><span class="small">after a leak</span></td><td>Unlock the archive with 3-of-5 → verify against the external root → match, score, cover → verdict</td><td>Encrypted archive (question bank, question lists, option orders, answer keys, salts, watermark key)</td></tr>
+</table>
+</div>
+<p><b>State machine.</b> <span class="mono">INIT → BANK_LOCKED → PAPERS_SEALED → MERKLE_ANCHORED → QUORUM_ARMED → RELEASE_OPEN (at R0) → EXAM_CLOSED → AUDIT_DONE</span>. The v2 switch is allowed in any state before <span class="mono">RELEASE_OPEN</span>, so arming early never blocks it. Every transition, and every soft reset, writes an audit checkpoint signed with AuditKey (§7).</p>
+
+<h2>3. Technology stack</h2>
+<table>
+<tr><th style="width:20%">Layer</th><th style="width:42%">Choice</th><th>Why</th></tr>
+<tr><td>Backend</td><td>Python 3.12, FastAPI, Uvicorn (1 worker), Pydantic v2</td><td>One origin for API + PWA; <span class="mono">schemas.py</span> is the single contract</td></tr>
+<tr><td>Server crypto</td><td><span class="mono">cryptography</span>: AES-256-GCM, HKDF-SHA256, Ed25519. Shamir 3-of-5 over p = 2<sup>521</sup> − 1 (about 40 lines, test-covered)</td><td>Audited primitives; a big prime field avoids secret wrap-around</td></tr>
+<tr><td>Browser crypto</td><td>WebCrypto (AES-GCM, HKDF); @noble/curves (Ed25519); idb-keyval</td><td>Works the same on Chrome, Safari and Firefox</td></tr>
+<tr><td>Data</td><td>SQLite WAL with one serialized writer; hash-chained audit log; Merkle root and the SignKey and AuditKey fingerprints published to a Gist; audit chain head added at EXAM_CLOSED</td><td>No install; an outside anchor stops the database being rewritten undetected</td></tr>
+<tr><td>Time-lock</td><td>drand quicknet (3 s rounds); <span class="mono">tlock-js</span> 0.9.0 with <span class="mono">drand-client</span> (BLS beacon check), run with Node from the server by subprocess</td><td>Real time-lock encryption instead of a server-clock gate. There is no mainstream Python tlock library.</td></tr>
+<tr><td>Generator, forensics</td><td>NumPy, scikit-learn (TF-IDF), rapidfuzz. Stretch: PyMuPDF, Tesseract</td><td>Fast, deterministic, explainable</td></tr>
+<tr><td>Frontend</td><td>React + Vite, vite-plugin-pwa, Tailwind, Recharts, qrcode.react, html5-qrcode</td><td>An installable offline app that survives airplane mode</td></tr>
+<tr><td>HTTPS</td><td>Cloudflare <b>named</b> tunnel on a fixed hostname if anyone on the team has a domain; otherwise a Quick Tunnel that is <b>never restarted</b> after the hard reset</td><td>IndexedDB and the app cache are tied to the origin. A new URL means empty phones.</td></tr>
+<tr><td>Tests</td><td>pytest, <span class="mono">verify_all.py</span>, <span class="mono">vectors.json</span> shared by Python and JS</td><td>Proves interop and every claim on stage</td></tr>
+</table>
+
+<h2>4. Keys and locking</h2>
+<ol>
+<li><b>Secrets.</b> Release secret <span class="mono">S</span> (32 B) and archive secret <span class="mono">A</span> (32 B) are each split 3-of-5 to the same 5 trustees. <span class="mono">A</span> seals the question bank, the paper question lists, the answer keys, the salts and the watermark key. <b>Trustee cards:</b> each trustee also gets an Ed25519 <span class="mono">TrusteeKey</span>. One QR card per trustee carries both shares and the TrusteeKey, and the server keeps only <span class="mono">TrusteePub</span>. Every share submission and switch approval is a request signed with TrusteeKey over a server challenge. Cards are made per exam epoch.</li>
+<li><b>Per center and version.</b> <span class="mono">Seed[c,v] = HKDF(S, info = "seed" ‖ epoch ‖ c ‖ v)[0:16]</span>.</li>
+<li><b>Time-lock.</b> At setup, draw a random 32 B secret <span class="mono">T</span> and tlock-encrypt it to drand round <span class="mono">R0 = ⌈(T0 − genesis) / period⌉ + 1</span>. Round r is published at genesis + (r−1)·period, so this round can never appear before T0 (with a floor it could appear up to one period early). Then <span class="mono">Seed'[c,v] = HKDF(Seed[c,v] ‖ T, info = "seed2")[0:16]</span>, and Seed' is used everywhere below. The ciphertext <span class="mono">ct_T</span> and R0 are stored with the anchor. Chain: quicknet, whose hash tlock-js 0.9.0 pins as <span class="mono">52db9ba7…</span>; drand-client 1.4.2 lists period 3 s, genesis 1692803367 and scheme <span class="mono">bls-unchained-g1-rfc9380</span>. <span class="mono">dbd506d6…</span> is the older non-RFC "fastnet" chain: do not use it. At the venue, fetch <span class="mono">/info</span> from a relay, check that it matches all of this, and pin the hash and public key from that live answer (drand-client <span class="mono">chainVerificationParams</span>).</li>
+<li><b>Signing key.</b> <span class="mono">SignKey = Ed25519(HKDF(S, info = "sign"))</span>. It signs the Merkle root at setup and the tokens at release, and nothing else: S does not exist between the wipe and arming, or after release. Audit checkpoints use AuditKey (§7). Centers pin SignKey's public key in IndexedDB at sync time.</li>
+<li><b>Center factor.</b> A random 32 B <span class="mono">CenterSecret</span> per center and exam epoch, <span class="mono">F = CenterSecret</span>, kept in IndexedDB. Because the wipe deletes every F, F is made fresh for each epoch, and each epoch (including each demo hard reset) comes with a new card.
+ <ul>
+ <li><i>Delivery:</i> at onboarding (in person, days before), HQ hands the exam officer a card with F as a QR code. The officer scans it into the center device. Nothing is registered over the network: the server already holds this center's AuthPub, computed at setup. The card then goes into a sealed, signed envelope that the officer keeps as the backup. F never travels over the network.</li>
+ <li><i>Recovery:</i> scan the sealed card into a replacement device. The same F may also be loaded on a second device.</li>
+ <li><i>Not in the 20-hour build:</i> on-device X25519 keys (F = ECDH), so HQ never holds F. This is a post-hackathon upgrade and is stated as a limit in §11.</li>
+ </ul></li>
+<li><b>Locking.</b> Random 32 B <span class="mono">DEK</span>. Paper encrypted with AES-256-GCM, <span class="mono">AAD = epoch ‖ c ‖ v</span>. <span class="mono">KEK = HKDF(F ‖ Seed'[c,v], info = "kek")</span>. <span class="mono">WrappedDEK = AES-256-GCM(KEK, DEK, AAD)</span>.</li>
+<li><b>Wipe.</b> After the root is signed and published, delete <span class="mono">S</span>, <span class="mono">A</span>, <span class="mono">T</span>, every F and TrusteeKey, all seeds, DEKs and plaintext, bank text included. The server keeps <span class="mono">AuthPub</span>, the Ed25519 public key of <span class="mono">AuthKey = Ed25519(HKDF(F, info = "auth"))</span>, plus TrusteePub and AuditKey. A center proves who it is by signing a server challenge; F itself is never sent.</li>
+<li><b>Arm, then release.</b> Before T0 (for example 30 minutes before), 3 trustees submit their shares as signed requests. The server rebuilds <span class="mono">S</span> in RAM, re-derives <span class="mono">SignKey</span> and checks it against the published public key (this catches a bad share), then enters <span class="mono">QUORUM_ARMED</span>. S alone cannot open anything. At R0 the server fetches the beacon for R0, checks it (next step), decrypts <span class="mono">T</span>, and precomputes the token and all three code forms (QR, SMS, voice) for every center of the active version into <span class="mono">tokens</span>. Then it wipes <span class="mono">S</span> and <span class="mono">T</span> and enters <span class="mono">RELEASE_OPEN</span>. Later <span class="mono">GET /release/…</span> calls serve the stored values. If the server restarts while armed, the trustees submit again.</li>
+<li><b>Beacon check and outage.</b> Every beacon, fetched or uploaded, must pass drand-client's BLS signature check against the pinned chain public key before T is decrypted. tlock-js 0.9.0 already does this on fetch: it calls <span class="mono">fetchBeacon</span>, which runs <span class="mono">verifyBeacon</span> unless verification is disabled. An uploaded file goes through the same check, using a small local chain client that serves the file. A forged value is rejected by that check, not by a decryption error. Configure two drand relays. Because any copy is checked, a beacon from <i>any</i> online machine is as good as the original: fetch it on a phone hotspot or another laptop and upload it (<span class="mono">POST /beacon</span>, or a USB file). If no copy can be had, release waits. There is no override, because an override would let insiders open early.</li>
+</ol>
+<p class="small">Opening a paper needs <span class="mono">F</span> (only the center has it), <span class="mono">Seed</span> (only after 3 signed trustee approvals) and <span class="mono">T</span> (only after the drand beacon for R0 is published). A wrong seed or wrong center makes the AES-GCM unwrap fail, and that failure is the real authentication check. Security claim: AES-256-GCM with a 128-bit release factor. Do not claim "256-bit end to end".</p>
+
+<h2>5. Release codes</h2>
+<h3>QR / SMS token: 116 B raw, 155 Base64URL characters (fits one SMS)</h3>
+<table>
+<tr><th>Field</th><th>Encoding</th><th>Bytes</th><th>Purpose</th></tr>
+<tr><td>Version ‖ EpochID</td><td>uint8 + uint32 BE</td><td>5</td><td>Protocol 0x01; binds the exam cycle</td></tr>
+<tr><td>CenterID ‖ PaperVer</td><td>uint16 + uint8 BE</td><td>3</td><td>Target center; 1 = v1, 2 = v2</td></tr>
+<tr><td>ReleaseTS ‖ Deadline</td><td>uint32 + uint32 BE</td><td>8</td><td>Audit fields; the timer runs locally (§8)</td></tr>
+<tr><td>Nonce</td><td>random</td><td>8</td><td>Unique per issue; ties the receipt to the token for the audit trail</td></tr>
+<tr><td>Seed'[c,v]</td><td>HKDF output</td><td>16</td><td>The release factor (quorum and time-lock combined)</td></tr>
+<tr><td>BundleHashPrefix</td><td>SHA-256 prefix</td><td>12</td><td>Binds the token to the exact anchored package</td></tr>
+<tr><td>Ed25519 signature</td><td>raw</td><td>64</td><td>Signs the 52 bytes above</td></tr>
+</table>
+<p class="small">The signature authenticates the metadata (version, times, bundle hash) and gives a clear "invalid code" error before decryption is tried. It does <i>not</i> protect confidentiality; the GCM unwrap does. If the team falls behind, the signature is the first thing to cut: the token drops to 52 B (70 characters) and the security claims do not change.</p>
+<h3>Voice code: 20 B, 36 characters</h3>
+<p><span class="mono">Version(1) ‖ CenterID(2) ‖ PaperVer(1) ‖ Seed'(16)</span> gives 32 Crockford Base32 characters. Add one Luhn mod-32 check character per 8, and read it out as 4 groups of 9. It is unsigned. A wrong or forged code fails the unwrap, and guessing a 128-bit seed is not feasible. The center logs "voice unlock" and syncs its receipt when it is back online.</p>
+<p><b>Delivery fallback chain:</b> SMS → phone dictation → a regional officer carrying the release QR printed after R0.</p>
+
+<h2>6. Paper generation</h2>
+<ul>
+<li>Each version draws from its own setter group: v1 from A (20 setters, 1,500 questions), v2 from B. A leak from any single setter before the exam therefore touches only one version. 20 setters × 6 cap = 120 ≥ 90 per paper.</li>
+<li>Per topic: 3 easy, 4 medium, 2 hard; 1 mark each. At most 6 per setter. No two papers share a question set.</li>
+<li>Pick the least-used questions first. Each question is in about 30 papers of its version (45,000 slots ÷ 1,500). Two papers share about 5.4 questions on average.</li>
+<li>Bounded swaps (at most 200 per paper) until the IRT expected-score spread across the 500 papers of each version is ≤ 0.5 marks at ability −1, 0 and +1. Model: <span class="mono">P = 1/(1+e<sup>−(θ−b)</sup>)</span>, <span class="mono">b = d − 3</span>, with d on a 1–5 scale.</li>
+<li><b>Sensitivity check (reported, not gated).</b> The difficulties are synthetic. Re-score with ±0.5 uniform noise on every <span class="mono">b</span> (20 runs) and report the worst spread. A simulation on a random 1,500-question bank widened the gap by roughly 3–4 marks (worst 3.9 / 3.6 / 3.5 at θ = −1 / 0 / +1; medians about 3). Report your own measured number. The ≤ 0.5 claim holds under our difficulty estimates; calibrating b from pilot data is the real fix. The dashboard labels this figure "sensitivity", next to the ≤ 0.5 result.</li>
+<li>If a constraint cannot be met, stop with a diagnostic. Never relax a constraint silently.</li>
+<li><b>Option watermark.</b> Options are stored in canonical alphabetical order. For permutable questions, <span class="mono">HMAC(WatermarkKey, epoch ‖ c ‖ v ‖ q)</span> picks one of the <b>23 non-canonical</b> orders (4.52 bits). The canonical order is never assigned, so a leak with options sorted back to canonical order carries no false evidence. Questions with "all of the above" or numeric choices are not permuted. The remapped answer key is sealed under A with the archive, for grading after the exam.</li>
+</ul>
+
+<h2>7. Merkle commitment and audit chain</h2>
+<pre>CompHash[c,v] = SHA256( salt[c,v] ‖ canonical JSON of [[q_id, perm_idx], …] in paper order )
+Leaf[c,v]     = SHA256( 0x00 ‖ epoch ‖ c ‖ v ‖ CompHash[c,v] ‖ SHA256(ciphertext[c,v]) )
+Node          = SHA256( 0x01 ‖ left ‖ right )
+Padding       = SHA256( 0x02 ‖ "EMPTY" )    1,000 leaves → 1,024 → 10-hash inclusion proof</pre>
+<ul>
+<li>The leaf covers what forensics reads (question IDs and option orders) as well as the ciphertext. Editing any <span class="mono">paper_questions</span> row changes CompHash, so the leaf and root no longer match. This makes the "framing attack" demo honest.</li>
+<li>The 16 B salt is stored in the encrypted archive, so the published root reveals nothing about paper contents.</li>
+<li>Each package carries its CompHash and 10-hash proof. A center checks its own ciphertext against the pinned root offline.</li>
+<li>Before any forensic analysis, recompute every leaf from SQLite plus the archive and compare with the external root. On mismatch, stop with a tamper alert and name the leaf.</li>
+<li>Audit log: <span class="mono">hash = SHA256(prev_hash ‖ event)</span>. At every state transition and every soft reset, the server writes a checkpoint over the chain head, signed with <b>AuditKey</b>. AuditKey is an Ed25519 key generated at setup and kept on the server. It is not derived from S, so it still signs after the wipe and after release. The Gist publishes its fingerprint next to the root and the SignKey fingerprint, and the chain head again at EXAM_CLOSED. Deletion, edits and reordering are all detected.</li>
+</ul>
+
+<h2>8. Center app (offline PWA)</h2>
+<ol>
+<li><b>Sync (online, days before, after the card scan in §4).</b> The app shows the fingerprints of the Merkle root and the signing public key, so the operator can compare both with the public Gist; the tunnel terminates TLS at Cloudflare, so the first sync is not trusted blindly. Download the package (v1 + v2), the pins (Merkle root, signing public key, epoch, R0) and the proof into IndexedDB. Pins are written at sync, never baked into the build. After a hard reset (a new epoch), the phone scans its new card and then resyncs.</li>
+<li><b>Unlock.</b> Scan the QR, paste the SMS or type the voice code. Then check center ID and version; for a token, also the bundle hash and, unless it was cut, the signature (a voice code carries neither). Unwrap the DEK in RAM and decrypt. Nothing plaintext is written to disk.</li>
+<li><b>Render</b> with the center code and a per-seat code on every page.</li>
+<li><b>Timer.</b> A 180-minute timer starts at unlock. Store the wall-clock unlock time and the accumulated monotonic time (<span class="mono">performance.now()</span> deltas), saved to IndexedDB every 10 s as a checkpoint. Elapsed = the larger of the two, so closing the app or sleeping the phone does not pause the exam in normal use. <b>Close and reopen:</b> on every load, if an exam is in progress, the app treats it as a reopen. It logs the reopen with the wall-clock time and the last checkpoint in the receipt, then shows a locked screen until the invigilator enters the center PIN (set at onboarding). A backward clock jump while open is also logged. Deadline in the token stays an audit field.</li>
+<li><b>Recovery.</b> "Restore from backup" scans the sealed F card into a fresh install, then resyncs the package (or loads it from another device).</li>
+<li><b>Receipt.</b> The app logs the nonce, unlock time, code type and every close/reopen, and syncs them when online.</li>
+<li><b>"Reset session" button</b> (center PIN). It clears the unlock state, timer and receipts but keeps the package and pins. It pairs with the server's soft reset.</li>
+</ol>
+
+<h2>9. Leak forensics</h2>
+<ol>
+<li><b>Unlock.</b> A second 3-of-5 quorum for archive secret A, with signed requests as for release. In the demo, three trustee phones submit pre-staged archive shares with one tap each, scripted as part of the leak drill. A and the opened archive stay in RAM only for the analysis session, then are wiped.</li>
+<li><b>Verify</b> SQLite against the external root (§7).</li>
+<li><b>Input.</b> Pasted text (core). PDF and photo OCR are stretch goals.</li>
+<li><b>Match</b> each leaked question: TF-IDF shortlists the top 10, then RapidFuzz scores them. Exact ≥ 85, Altered 65–84, Unmatched &lt; 65.</li>
+<li><b>Question evidence:</b> <span class="mono">S_q(c) = Σ w(q)·log(500 / f(q))</span> over matched questions in paper c (w = 1.0 exact, 0.7 altered). Least-used-first makes every f(q) about 30, so log(500/f) ≈ 2.8 for all questions. The weight is nearly constant: it is kept for generality, not presented as a discriminator. In practice the score is about 2.8 × the weighted match count.</li>
+<li><b>Option evidence, scored once per leak.</b> A leaker may keep all printed orders, reorder some or reorder all, so items are not independent. For paper c, let K<sub>c</sub> be the leaked questions it contains whose observed order is not canonical (canonical items carry no information), and m<sub>q</sub> = 1 if the observed order equals paper c's order for q. The leaker's reorder rate λ is unknown, so average over a few values:
+<pre>O(c) = ln Σ_j π_j · Π_{q∈K_c} [ (1−λ_j)·m_q·24 + λ_j ]
+λ = {0.1, 0.5, 0.9, 1.0}    π = {0.35, 0.25, 0.25, 0.15}   (starting values; tune on presets)</pre>
+ Each factor is the likelihood ratio against a paper that is not the source (orders match by chance with probability 1/24). Values for 12 non-canonical items: 12 match +35.9 · 9 match +20.2 · 6 match +9.6 · 1 match −0.9 · 0 match −1.5. With none matching, the true source gets the same value as every non-matching paper, so a fully reordered leak never pushes it below them. The floor is ln 0.15 ≈ −1.9 for any k. v4's formula gave −1.2 for any single mismatch, so 9 of 12 matching scored the same as 0 of 12. For mixed sources, O is computed per paper over the questions assigned to that paper.</li>
+<li><b>Cover.</b> Greedy set cover over the top 15 papers finds the smallest set of 1–3 papers that explains ≥ 90% of the matches. Each matched question is assigned to the first cover paper, in greedy order, that contains it.</li>
+<li><b>Setter-side flag.</b> Raise it when the best 3-paper cover explains less than 90% of the matched questions, 3 or more matched questions are left unexplained, and most of those come from one setter. Decoys are unmatched and do not count. A genuine leak from up to 3 papers is fully explained by construction, so colluding centers do not trigger it. <b>Simulated limit</b> (500 papers built as in §6, full verdict order below, 200 leaks each): setter leaks of 16 and 20 questions (20 is the minimum in scope) read Setter-side leak every time. Below the problem's range the flag degrades: 12 questions read Setter-side 74% of the time, 9 mostly read Likely fabricated, and 6 mostly Inconclusive.</li>
+<li><b>Verdicts, checked in this order:</b> (1) more than 40% of leaked questions unmatched → <i>Likely fabricated</i>. (2) 2 or fewer matches → <i>Inconclusive</i>. (3) A cover explains ≥ 90% → <i>Single source</i> (1 paper) or <i>Mixed sources</i> (2–3), or <i>Inconclusive</i> on a near-tie (gap &lt; 1.0, a starting value). (4) Setter-side flag → <i>Setter-side leak</i>. (5) Otherwise → <i>Likely fabricated</i>: the matches fit no 3 papers and no single setter, for example questions assembled from the bank. More than 3 colluding papers would also land here, which is outside the problem's range. A result names a paper copy, never a guilty person.</li>
+<li><b>Score and confidence tier.</b> <span class="mono">score(c) = S_q(c) + O(c)</span>. For a cover, sum S_q + O over its papers, each over the questions assigned to it. The gap (natural log) is the best cover's score minus that of the best alternative, made by swapping one cover member for another top-15 paper; for a single source, that alternative is just the rank-2 paper. Starting values: High ≥ ln 100 (4.6), Medium ≥ ln 10 (2.3), else Low. The tier measures the gap to the runner-up, not a probability of guilt. <b>Expect High on nearly every in-scope preset:</b> in simulation, leaks of 20–90 questions gave gaps of 10 to 460. Lower tiers appear on short excerpts: 3 reordered questions read Low or Inconclusive (38 of 40 runs) and never High.</li>
+</ol>
+<p class="small"><b>How strong is question-only evidence?</b> A single question appears in about 30 papers, so one stem identifies little. For a leak of k questions from one paper, the expected number of innocent papers holding all k is about 499 × 0.06<sup>k</sup> (rough, treating questions as independent): 1.8 for k = 2, 0.11 for k = 3, under 0.001 for k = 5. The problem statement's leaks have 20–90 questions, so in scope the question set alone singles out each source paper. Option watermarks add independent confirmation, separate colluding papers that share questions, and still work when some stems are edited.</p>
+
+<h2>10. Data and API</h2>
+<table>
+<tr><th>Table</th><th>Key columns</th></tr>
+<tr><td>questions*</td><td>id, topic, setter, setter_group, difficulty, stem, options_json (canonical), correct_idx, permutable</td></tr>
+<tr><td>centers</td><td>id, mode, auth_pub, active_version</td></tr>
+<tr><td>tokens</td><td>center, version, token_b64, voice_code, issued_ts (written at R0)</td></tr>
+<tr><td>papers</td><td>center, epoch, version, ct_hash, comp_hash, wrapped_dek, nonce, proof_json</td></tr>
+<tr><td>paper_questions*</td><td>center, version, pos, q_id, perm_idx</td></tr>
+<tr><td>trustees, quorum_events</td><td>id, trustee_pub · epoch, trustee, kind (release/archive/switch), sig, ts</td></tr>
+<tr><td>compromise_events</td><td>id, scope, revoked_v, new_v, signers, ts</td></tr>
+<tr><td>anchors, receipts, audit_log</td><td>root, sig, external_ref, R0, ct_T, beacon · center, nonce, ts, code_type, reopens · prev_hash, hash, event, checkpoint_sig</td></tr>
+</table>
+<p class="small">* Sealed under archive secret A at setup, together with the answer keys, the salts and the watermark key. After the wipe the server holds no plaintext question text.</p>
+<table>
+<tr><th>Endpoint</th><th>Purpose</th></tr>
+<tr><td class="mono">GET /centers/{c}/sync</td><td>Package, pins, proof (authenticated)</td></tr>
+<tr><td class="mono">GET /challenge</td><td>One-time nonce that centers and trustees sign</td></tr>
+<tr><td class="mono">POST /quorum/{epoch}/shares</td><td>Trustee share (arm release, or archive), signed with TrusteeKey</td></tr>
+<tr><td class="mono">POST /compromise</td><td>v2 switch, 3-of-5 signed</td></tr>
+<tr><td class="mono">GET /release/{epoch}/{c}</td><td>Online center: center signs the challenge with its AuthKey; serves the precomputed token</td></tr>
+<tr><td class="mono">GET /release/{epoch}/{c}/codes</td><td>QR, SMS and voice forms for offline delivery</td></tr>
+<tr><td class="mono">POST /beacon</td><td>Upload a beacon fetched elsewhere; BLS-checked against the pinned chain key before use</td></tr>
+<tr><td class="mono">POST /timelock/demo · GET /timelock/demo/{id}</td><td>Time-lock demo (§12): lock a string to a round about 60 s ahead, then try to open it</td></tr>
+<tr><td class="mono">POST /receipts</td><td>Center unlock receipts</td></tr>
+<tr><td class="mono">POST /forensics/analyze</td><td>Leak analysis (archive must be open)</td></tr>
+<tr><td class="mono">GET /fairness</td><td>IRT spread, sensitivity, constraint report</td></tr>
+<tr><td class="mono">GET /audit · POST /audit/verify</td><td>Log, chain and AuditKey checkpoint check</td></tr>
+<tr><td class="mono">POST /admin/close-exam</td><td>EXAM_CLOSED; publishes the audit chain head to the Gist</td></tr>
+<tr><td class="mono">POST /admin/reset?mode=soft|hard</td><td>See §12</td></tr>
+</table>
+
+<h2>11. Threat model and known limits</h2>
+<table>
+<tr><th style="width:24%">Threat</th><th style="width:38%">Defense</th><th>Limit (say it out loud)</th></tr>
+<tr><td>Center opens early (clock change)</td><td>The clock is not an input. The seed needs 3 signed approvals and T, which is time-locked to drand round R0. Before R0 no one can decrypt T: not a center, not HQ, not all 5 trustees.</td><td>Assumes the drand network is not compromised (a threshold of its operators colluding) and that the setup host wiped T.</td></tr>
+<tr><td>Code intercepted</td><td>Useless without that center's F</td><td>HQ issued F (on-device keys are a post-hackathon upgrade).</td></tr>
+<tr><td>Trustee collusion or bad share</td><td>≤ 2 trustees learn nothing; public-key check catches bad shares; the time-lock stops even 5 before R0</td><td>From R0 on, 3 colluders can release, which is the intended rule. Every approval is signed and logged. drand's operators are the remaining trust.</td></tr>
+<tr><td>Beacon unavailable at T0 (venue network, drand outage)</td><td>Two relays; a beacon copy from any online machine passes the same BLS check against the pinned key, so a hotspot or USB works</td><td>If no copy can be had, release waits. A 5-of-5 escrow override was rejected: it would let all trustees open early.</td></tr>
+<tr><td>Setter leaks before the exam</td><td>Setter-disjoint v2 and a global switch</td><td>Two setters from different groups leaking together defeat this.</td></tr>
+<tr><td>DB edited to frame a center</td><td>The external root covers question lists and option orders</td><td>The anchor must be published before the exam.</td></tr>
+<tr><td>Setup host compromised</td><td>Offline host, two observers, wipe</td><td>It knows S, A, T, every F and every TrusteeKey during setup. Production would use an HSM.</td></tr>
+<tr><td>Photo of an open paper</td><td>Watermarks, seat codes, late release, forensics</td><td>It can be traced, not prevented.</td></tr>
+<tr><td>Center loses F (dead phone, cleared storage, iOS eviction)</td><td>Sealed backup card with the exam officer; optional second device</td><td>The envelope is as sensitive as the center's own key: with a release code it opens the paper. Before R0 it is useless, even if all trustees collude.</td></tr>
+<tr><td>First-sync pins swapped in transit</td><td>App shows the root and signing-key fingerprints to compare with the public Gist</td><td>The tunnel terminates TLS at Cloudflare, so the operator must actually compare.</td></tr>
+<tr><td>Exam timer manipulated</td><td>Elapsed = max(wall-clock, monotonic); every close/reopen logged and PIN-gated; backward jumps logged</td><td>If the device clock is also set back to the last checkpoint, the time spent closed cannot be measured offline. The reopen is still logged and needs the PIN.</td></tr>
+<tr><td>Audit log rewritten by a server compromise</td><td>Hash chain; checkpoints signed with AuditKey; chain head published to the Gist at EXAM_CLOSED</td><td>AuditKey lives on the server, so a server compromise can forge checkpoints after the wipe. History is fixed only up to a published chain head.</td></tr>
+<tr><td>Center device inspected or modified (devtools, patched client)</td><td>Seat-code and option watermarks, receipts, forensics</td><td>The decrypted paper sits in browser memory and is readable through devtools; the PIN and the timer are client-side checks. Production would use a locked kiosk with TPM-backed keys. Here the deterrent is the seat-code watermark plus forensics.</td></tr>
+<tr><td>Forensic accuracy</td><td>Calibrated tiers, "Inconclusive" verdict</td><td>Thresholds and the λ mixture weights are tuned on synthetic data. A tier measures the gap to the runner-up, not a probability of guilt.</td></tr>
+</table>
+
+<h2>12. Demo runbook (reset strategy)</h2>
+<table>
+<tr><th style="width:18%">Reset</th><th style="width:44%">What it does</th><th>When</th></tr>
+<tr><td><b>Hard</b></td><td>New epoch: new bank, 1,000 papers, new S, A, T and AuditKey, new center and trustee cards, new R0 (a few minutes later), new root and anchor. Each phone scans its new card from the setup screen, then resyncs online (about 5 min in all).</td><td>Once, before judging starts. Never on stage.</td></tr>
+<tr><td><b>Soft</b> (~1 s)</td><td>Clears quorum events, precomputed tokens, releases, compromise events (active version back to v1), receipts and forensic results, and wipes any S, A or T in RAM. Writes an AuditKey-signed checkpoint and returns to MERKLE_ANCHORED. Keys, cards, packages, pins and the cached public beacon stay. Phones press "Reset session".</td><td>Between every demo run</td></tr>
+<tr><td><b>Snapshot</b></td><td>Pre-recorded screens and JSON results for each step</td><td>Only if the live system fails</td></tr>
+</table>
+<p><b>iOS:</b> install the app to the Home Screen and sync last, right before judging. Safari can evict browser storage.</p>
+<p><b>Tunnel rule:</b> the origin must not change between the hard reset and the end of judging. Use a named tunnel on a fixed hostname, or keep the Quick Tunnel process running untouched. If it dies, do a resync (not a hard reset): the server data is unchanged, so phones only redownload.</p>
+<p><b>Time-lock demo (for every judge):</b> the exam's own R0 passes during rehearsal, so in judged runs tokens appear as soon as 3 trustees arm. To show the lock itself, press "Time-lock demo" on the dashboard. It tlock-encrypts a short string to the round about 60 s ahead (encrypting needs only the chain's public key), tries to open it at once and fails, shows a countdown, then fetches the beacon and opens it. tlock-js refuses early by the local clock before it even asks the relay, so the panel also shows that the relay has no beacon for that round yet; the missing beacon is the real reason. The demo is independent of the exam state, so it can run for every judge. Opening needs internet at that moment: keep the hotspot ready.</p>
+<p><b>5-minute flow:</b> press "Time-lock demo" (it fails now and counts down) → fairness chart → 2 trustees fail, the 3rd arms and tokens appear → back to the time-lock panel, now opened → online center opens → offline phone in airplane mode scans the QR and opens → leak drill (30 questions: 20 from center A with options reordered on 9, 6 from center B, 2 edited, 4 decoys) → archive quorum → verdict "Mixed sources, High" → tamper toggle edits one row → Merkle alert.</p>
+
+<div class="keep">
+<h2>13. Team plan: 4 people, 20 hours</h2>
+<p>Estimated build hours, not measured. Hours 0–2 and 18–20 are whole-team, so each person has about 16 build hours.</p>
+<table>
+<tr><th style="width:17%">Person</th><th>Owns (estimated hours)</th><th style="width:8%">Total</th></tr>
+<tr><td><b>P1 Crypto</b></td><td><b>drand tlock spike first (hours 2–4)</b>, then the bridge: encrypt T, BLS-checked beacon fetch and upload, <span class="mono">POST /beacon</span>, TIMELOCK flag (3) · crypto_core: Shamir, HKDF, wrap, token, center and trustee cards, token precompute (4.5) · <b>browser crypto lib webcrypto.js + Ed25519 challenge signing for centers and trustees, paired with P4 from hour 6</b> (3.5) · trustee page (signed requests) + arming + archive quorum (3.5) · adversarial tests (1.5)</td><td>16</td></tr>
+<tr><td><b>P2 Papers</b></td><td>Synthetic bank (2) · generator + quotas + setter groups + IRT swaps (5) · watermark (1.5) · CompHash + Merkle + proofs + Gist anchor: root, fingerprints, chain head (2.5) · audit chain + AuditKey checkpoints (2) · v2 switch flow (2) · IRT sensitivity (1)</td><td>16</td></tr>
+<tr><td><b>P3 Forensics + demo</b></td><td>Matcher (4) · S_q + λ-mixture option score + tiers (2.5) · cover, setter flag, verdict order (1.5) · leak presets incl. partial reorder and a short excerpt (1.5) · <b>HQ dashboard + Time-lock demo panel</b> (3.5) · <b>soft/hard reset + snapshot fallback</b> (2) · voice code (1)</td><td>16</td></tr>
+<tr><td><b>P4 App + offline</b></td><td>FastAPI + state machine + SQLite (4.5) · PWA shell, IndexedDB vault, sync + pins + fingerprints (4) · center unlock + render flow (4.5) · timer + close/reopen log + PIN + session reset (1) · card scan (onboarding and new epoch) + backup restore (1) · tunnel + center and trustee auth endpoints (1)</td><td>16</td></tr>
+</table>
+</div>
+<table>
+<tr><th style="width:12%">Hours</th><th>Milestone</th></tr>
+<tr><td>0–2</td><td>All: lock <span class="mono">schemas.py</span>, <span class="mono">api_contract.md</span>, byte layouts and <span class="mono">vectors.json</span>. Bring the tunnel up and load a page on every phone.</td></tr>
+<tr><td>2–6</td><td>Parallel core build. P1 starts with the tlock spike in hours 2–4, before Shamir: encrypt a string to a round 1 minute ahead and decrypt it after. The same bridge later drives the Time-lock demo panel.</td></tr>
+<tr><td><b>6 (gate)</b></td><td>Python vectors pass in JS? If not, P1 + P4 pair until they pass. Is the tlock spike green? If not, apply the degrade rule below.</td></tr>
+<tr><td><b>8 (gate)</b></td><td>1,000 papers valid · 4 leak presets give sane verdicts · PWA reloads in airplane mode · arm → token → browser decrypt works with the server-clock gate. Commit it and tag it <span class="mono">policy-gate</span>.</td></tr>
+<tr><td>8–12</td><td>Time-lock in the release path (TIMELOCK=on), Merkle + audit, trustee flow, center flow end to end, cover + verdicts, dashboard skeleton.</td></tr>
+<tr><td><b>12 (gate)</b></td><td>One full run from setup to offline unlock to forensics on real phones, including arm → R0 → token with TIMELOCK=on. If that is not green, apply the degrade rule now. Freeze the feature set.</td></tr>
+<tr><td>12–16</td><td>v2 switch, voice code, archive quorum, beacon upload fallback, Time-lock demo panel, tamper toggle, sensitivity check.</td></tr>
+<tr><td>16–18</td><td><span class="mono">verify_all.py</span> green, soft/hard reset, snapshot fallback, hard reset + card scan + phone resync.</td></tr>
+<tr><td>18–20</td><td>All: code freeze, README, rehearse the demo and Q&amp;A twice.</td></tr>
+</table>
+<p><b>Time-lock degrade rule.</b> The time-lock is one config flag. With <span class="mono">TIMELOCK=off</span>, Seed' = Seed and the server refuses release before T0 by its own clock, which is the v4 policy gate. If the spike is not green at hour 6, P1 moves on to the rest of the core and returns to tlock only in spare time. If arm → R0 → token is not green at hour 12, set TIMELOCK=off before the hard reset (if the flag path itself is broken, restore the release code from the <span class="mono">policy-gate</span> tag), and drop the Time-lock demo panel. On stage, in the README and on deck slides 1–3, use the v4 wording: "Release is a policy gate on the server clock, not time-lock encryption; any 3 trustees could open early. Production adds a drand time-lock." Never present an untested time-lock as built.</p>
+<p><b>No slack:</b> all 80 person-hours (4 × 16 build + 16 whole-team) are allocated, and integration has no line of its own. The voice code, the v2 switch UI and the audit chain UI are the planned casualties if integration runs over.</p>
+<p><b>Cut order if behind:</b> photo OCR → PDF input → token signature → voice code → v2 switch UI (keep the API and test) → audit chain UI. <b>Never cut:</b> 1-mark rule, 3-of-5, time-lock (only the degrade rule can replace it), offline unlock ≤ 200 B, Merkle framing check, verdicts with uncertainty.</p>
+
+<h2>14. Acceptance tests (<span class="mono">verify_all.py</span> prints PASS / FAIL / NOT VERIFIED)</h2>
+<ul>
+<li>1,000 papers: 90 questions, 9 per topic, 1 mark each, ≤ 6 per setter, unique, v1 ⊆ group A, v2 ⊆ group B</li>
+<li>IRT spread ≤ 0.5 at θ = −1, 0, +1 per version · sensitivity spread reported, with no pass/fail against 0.5</li>
+<li>2 shares fail · 3 succeed · a corrupted share is caught by the public-key check · a share or switch request with a bad TrusteeKey signature is rejected</li>
+<li>Token is 116 B and 155 characters · voice code is 36 characters and its check characters catch a single typo</li>
+<li>Forged token, wrong center secret, tampered ciphertext and tampered tag are all rejected</li>
+<li>Before R0, even 5 shares cannot build a token (tlock decrypt of T fails); after R0, the same 3 shares succeed · R0 uses the ceiling, and its beacon time is ≥ T0 · v2 switch allowed while QUORUM_ARMED, refused after RELEASE_OPEN · Time-lock demo: opening fails before its round and succeeds after</li>
+<li>A beacon value uploaded by file decrypts T; a forged beacon value is rejected by the BLS check before any decryption is tried · with TIMELOCK=off (degrade rule), these time-lock tests print NOT VERIFIED and "release refused before T0" is tested instead</li>
+<li>Python ↔ JS vectors identical (HKDF, AAD, wrap, decrypt, signature)</li>
+<li>Editing one <span class="mono">paper_questions</span> row, one <span class="mono">perm_idx</span> or one ciphertext byte each fails the external-root check · 10-hash proofs verify</li>
+<li>Audit log edit, delete and reorder are each detected · a soft reset writes a checkpoint that verifies, and the chain verifies across two full runs · the chain head published at EXAM_CLOSED matches the log</li>
+<li>Forensic presets, 20–90 questions, ≤ 10% words edited, ≤ 20% decoys: clean, altered, mixed (2 and 3 centers), fabricated (made up, and assembled from bank questions), setter-side (20 from one setter), <b>options fully reordered</b> and <b>partly reordered</b>. Each gives its expected verdict, with the true source ranked first. Also one 3-question reordered excerpt, below the problem's range, which must not read High. Presets are generated at setup, before the wipe, and saved as demo fixture files (they contain paper text, so a real deployment has none).</li>
+<li>Soft reset followed by a second full run works with no phone resync</li>
+<li>A center restores F from the backup card on a fresh device and opens its paper · the app's root and signing-key fingerprints equal the Gist</li>
+<li>Close the app mid-exam and reopen it later: elapsed time includes the gap, the reopen is logged and the paper stays locked until the PIN is entered; a backward clock change is logged</li>
+<li>A challenge signed with the wrong AuthKey is rejected · after a hard reset, a phone still holding its old card can neither sync nor open</li>
+<li>After S is wiped, a stored token is still served and opens the paper</li>
+<li>Option score unit test: 12 items, 9 matching and 3 reordered → O ≈ +20; 0 of 12 matching → the same O as a non-matching paper (≈ −1.5) · tiers on all presets are reported</li>
+</ul>
+
+<div class="keep">
+<h2>15. Judge Q&amp;A</h2>
+<table>
+<tr><th style="width:34%">Question</th><th>Answer</th></tr>
+<tr><td>Can a center open early by changing its clock?</td><td>No. The clock is not an input. The key needs 3 trustee approvals <i>and</i> a drand beacon value that does not exist before T0, so even all five trustees together cannot open early, as long as the drand network is not compromised. The Time-lock demo on the dashboard shows the lock live.</td></tr>
+<tr><td>What if drand is down at T0?</td><td>The beacon is verifiable, so any online machine can fetch it and bring it over by hotspot or USB. If no copy exists, release waits. There is deliberately no override.</td></tr>
+<tr><td>What if the code is intercepted?</td><td>It only works together with that center's own secret, which never travels with the code.</td></tr>
+<tr><td>Really under 200 bytes?</td><td>116 B raw, 155 SMS characters; voice code 36 characters. The byte counter is on screen.</td></tr>
+<tr><td>A setter leaks before the exam?</td><td>v2 uses a disjoint setter group. Three trustees sign the switch, and every center opens its pre-loaded v2 offline.</td></tr>
+<tr><td>Are 500 different papers fair?</td><td>Same topic and difficulty quota, measured IRT gap ≤ 0.5 marks under our difficulty estimates. Our sensitivity check shows about 3–4 marks if estimates are off by ±0.5, so real use needs pilot calibration.</td></tr>
+<tr><td>Someone edits the DB to frame a center?</td><td>The published root covers each paper's question list and option order. Any edit fails before analysis starts.</td></tr>
+<tr><td>The leaker reorders the options?</td><td>In-scope leaks have 20–90 questions, and the question set alone identifies the paper. Option evidence tolerates partial reordering and never counts against the true source.</td></tr>
+<tr><td>What if a phone dies?</td><td>The center loads its sealed backup secret on another device. The paper package is the same.</td></tr>
+<tr><td>Is "High" the chance that this center leaked?</td><td>No. The tier measures the score gap to the runner-up, not a probability of guilt. With 20–90 leaked questions the gap is large, so High is normal. The result names a paper copy, never a person.</td></tr>
+<tr><td>Can a center read the paper through devtools?</td><td>After release, yes. The decrypted paper sits in browser memory, and the PIN and timer are client-side checks. Production would use a locked kiosk with TPM-backed keys. Here the deterrent is the seat-code watermark plus forensics.</td></tr>
+<tr><td>Will you accuse an innocent center?</td><td>The output names a paper copy with a confidence tier, and says "Inconclusive" when the evidence is thin.</td></tr>
+</table>
+</div>
+
+<p class="small" style="margin-top:4mm">Status: this is a design, not a tested implementation. Byte sizes, probabilities and the sensitivity figure come from hand calculation and short scripts; the hour figures are planning estimates. Values marked as starting values (λ mixture weights, tier cutoffs, near-tie gap, match thresholds) must be tuned on the presets. <b>Frozen:</b> v6 is the last spec revision. Record anything learned during the build in the README.</p>
+<div class="keep">
+<h2>Appendix A. Fourth review and final audit: verification log</h2>
+<p class="small">Each review point was checked against the v5 text. The forensic rules were re-run on every preset in a simulation: 500 papers, f(q) = 29–31, 40 leaks per preset. The tlock-js 0.9.0 and drand-client 1.2.5 and 1.4.2 packages were read from npm. The earlier reviews' fixes stay applied. Key: <span class="tag ok">CONFIRMED</span> applied · <span class="tag fix">ADDED</span> found in the final audit.</p>
+<table class="app">
+<tr><th style="width:4%">#</th><th style="width:25%">Point</th><th style="width:13%">Verdict</th><th>Finding and action</th></tr>
+<tr><td>1</td><td>Checkpoints signed with a key that no longer exists</td><td><span class="tag ok">CONFIRMED</span></td><td>SignKey needs S, which exists only during setup and from arming to R0. EXAM_CLOSED, AUDIT_DONE, every soft reset and a v2 switch made before arming could not be signed. Now AuditKey (§7). Its fingerprint goes in the Gist, and so does the chain head at EXAM_CLOSED. Added a §11 limit and a §14 test.</td></tr>
+<tr><td>2</td><td>Live time-lock moment happens in rehearsal</td><td><span class="tag ok">CONFIRMED</span></td><td>Added the Time-lock demo panel, independent of the exam state (§10, §12). P3 gets 0.5 h, taken from presets (2 → 1.5). Found while checking: tlock-js refuses early by the local clock before it fetches anything, so the panel also shows that the relay has no beacon yet.</td></tr>
+<tr><td>3</td><td>Time-lock never cut, but no degrade path</td><td><span class="tag ok">CONFIRMED</span></td><td>Spike in hours 2–4; policy-gate tag at hour 8; one TIMELOCK flag; revert rule at hours 6 and 12, with the exact fallback wording (§13). With the flag off, the tests print NOT VERIFIED (§14).</td></tr>
+<tr><td>4</td><td>Browser client limit dropped since v2</td><td><span class="tag ok">CONFIRMED</span></td><td>§11 row added, and a §15 answer.</td></tr>
+<tr><td>5</td><td>Verify uploaded beacons explicitly</td><td><span class="tag ok">CONFIRMED</span></td><td>From the package source: tlock-js decrypts through drand-client's fetchBeacon, which runs verifyBeacon (BLS) unless verification is disabled. Uploads go through the same check with a local chain client, and POST /beacon rejects a forgery before any decryption (§4, §10, §14).</td></tr>
+<tr><td>6</td><td>Chain hash</td><td><span class="tag ok">CONFIRMED</span></td><td>tlock-js 0.9.0 pins 52db9ba7… (quicknet) in mainnetClient; drand-client 1.4.2 lists period 3 s and genesis 1692803367. dbd506d6… is tlock-js's non-RFC "fastnet" client. The pin still comes from the live /info at the venue (§4).</td></tr>
+<tr><td>7</td><td>Tiers read High on in-scope presets</td><td><span class="tag ok">CONFIRMED</span></td><td>Simulated: every in-scope preset read High, with gaps of 10–460. A 3-question reordered excerpt read Low or Inconclusive (38/40), never High. Stated in §9 and §15; the excerpt is added as a preset (§14).</td></tr>
+<tr><td>F1</td><td>Question bank in plaintext on the server</td><td><span class="tag fix">ADDED</span></td><td>v5 §10 sealed only paper_questions, so a server compromise could leak all 3,000 questions before the exam, against the wipe in §4. The bank and answer keys are now sealed under A (§4, §6, §10).</td></tr>
+<tr><td>F2</td><td>"Signed" trustee approvals with no trustee key</td><td><span class="tag fix">ADDED</span></td><td>v5 stored only auth_hash, so nothing could sign, though §11, §15 and the deck say "signed". Now each trustee has a TrusteeKey on their card and the server stores TrusteePub. It replaces the trustee login inside the existing trustee-page hours, reusing the center challenge code (§4, §10, §13, §14).</td></tr>
+<tr><td>F3</td><td>Hard reset said "only a resync"</td><td><span class="tag fix">ADDED</span></td><td>The wipe deletes every F and share, so a new epoch needs new cards; with old cards, the phones could not open anything. Each phone now scans its new card before resyncing (§4, §8, §12), with a test (§14).</td></tr>
+<tr><td>F4</td><td>Unauthenticated center registration</td><td><span class="tag fix">ADDED</span></td><td>v5 had the app "register" AuthPub over the network, so anyone could register a key for a center. The setup host already computes AuthPub, so registration is removed (§4).</td></tr>
+<tr><td>F5</td><td>Verdict order undefined</td><td><span class="tag fix">ADDED</span></td><td>A leak assembled from random bank questions matched no v5 verdict. Now there is a 5-step order with a fall-through, a defined runner-up cover and a near-tie gap; simulated on every preset. The setter-flag limit is restated from the same simulation (§9).</td></tr>
+<tr><td>F6</td><td>Smaller consistency fixes</td><td><span class="tag fix">ADDED</span></td><td>Tokens are written at R0, not T0. A voice code skips the signature and bundle-hash checks it does not carry. A is wiped after analysis, and soft reset wipes S, A and T. The setup host also knows every F. One center PIN. Presets are made before the wipe (§8, §9, §10, §11, §12, §14).</td></tr>
+</table>
+</div>
+<p class="small"><b>Not verifiable from here:</b> the live drand <span class="mono">/info</span> (network blocked). Pin it at the venue as described in §4.</p>
+
+</body></html>

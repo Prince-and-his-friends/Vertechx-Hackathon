@@ -1,0 +1,15 @@
+/* Owner: Sanmay. Tailwind v4: theme tokens go in @theme (no tailwind.config.js). */
+@import "tailwindcss";
+
+@theme {
+  --color-space-950: #050816;
+  --color-space-900: #0B1120;
+  --color-star: #22D3EE;
+  --color-star-2: #38BDF8;
+  --color-nebula: #8B5CF6;
+  --color-verify: #10B981;
+  --color-alert: #EF4444;
+}
+
+html, body, #root { min-height: 100%; }
+body { background: var(--color-space-950); color: #E5E7EB; margin: 0; }
