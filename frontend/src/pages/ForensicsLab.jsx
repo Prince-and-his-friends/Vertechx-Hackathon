@@ -24,7 +24,7 @@ import { NavShell } from '../components/NavShell.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 
-const PRIMARY_PRESET_IDS = ['clean_c7', 'altered_c123', 'collusion_2c', 'fabricated'];
+const PRIMARY_PRESET_IDS = ['clean', 'altered', 'collusion_2', 'fabricated'];
 
 export default function ForensicsLab() {
   const [status, setStatus] = useState(null);
@@ -217,9 +217,9 @@ export default function ForensicsLab() {
                 {(primaryPresets.length
                   ? primaryPresets
                   : [
-                      { id: 'clean_c7', name: 'Clean' },
-                      { id: 'altered_c123', name: 'Altered' },
-                      { id: 'collusion_2c', name: '2-Center Collusion' },
+                      { id: 'clean', name: 'Clean' },
+                      { id: 'altered', name: 'Altered' },
+                      { id: 'collusion_2', name: '2-Center Collusion' },
                       { id: 'fabricated', name: 'Fabricated' },
                     ]
                 ).map((preset) => (

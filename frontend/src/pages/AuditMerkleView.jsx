@@ -274,8 +274,9 @@ export default function AuditMerkleView() {
               <div className={`banner ${verifyResult.ok ? 'banner-success' : 'banner-error'}`}>
                 {verifyResult.ok ? (
                   <span>
-                    <strong>Chain verified:</strong> {verifyResult.length} entries and{' '}
-                    {verifyResult.checkpoints_ok}/{verifyResult.checkpoints} checkpoints valid.
+                    <strong>Chain verified:</strong> {verifyResult.length} entries checked;{' '}
+                    {verifyResult.checkpoints} checkpoints{' '}
+                    {verifyResult.checkpoints_ok ? 'valid' : 'INVALID'}.
                   </span>
                 ) : (
                   <span>

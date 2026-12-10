@@ -27,16 +27,30 @@ test('parseApiError extracts structured detail code, message, and extra fields',
   expect(err.status).toBe(409);
   expect(err.extra.bad_leaves).toEqual([{ center: 7, version: 1 }]);
 
+  const t0Err = api.parseApiError(409, {
+    detail: {
+      error: 'RELEASE_NOT_BEFORE_T0',
+      message: 'Too early',
+      t0: 1796880000,
+      server_time: 1796879900,
+    },
+  });
+  expect(t0Err.code).toBe('RELEASE_NOT_BEFORE_T0');
+  expect(t0Err.extra.t0).toBe(1796880000);
+
   const strErr = api.parseApiError(500, { detail: 'Internal error' });
   expect(strErr.code).toBe('HTTP_500');
   expect(strErr.message).toBe('Internal error');
 });
 
-test('mock mode status, quorum, release codes, forensics gate, and tamper flow match api_contract.md', async () => {
+test('mock mode status, quorum, v2 switch, release codes, forensics gate, and tamper flow match shared/schemas.py', async () => {
   api.setMockModePreference(true);
   expect(api.isMockMode()).toBe(true);
 
-  await api.login('admin', 'demo');
+  const session = await api.login('admin', 'demo');
+  expect(session.role).toBe('admin');
+  expect(api.getAuthSession().token).toBe(session.token);
+
   const reset = await api.resetSystem('hard');
   expect(reset.state).toBe('MERKLE_ANCHORED');
 
@@ -44,6 +58,14 @@ test('mock mode status, quorum, release codes, forensics gate, and tamper flow m
   expect(initialStatus.epoch).toBe(reset.epoch);
   expect(initialStatus.threshold).toBe(3);
   expect(initialStatus.tokens_ready).toBe(false);
+  expect(initialStatus.active_version).toBe(1);
+
+  // Emergency v2 switch before release
+  await api.submitCompromiseSwitch(reset.epoch, { id: 'trustee:1', seed: 'k1' });
+  await api.submitCompromiseSwitch(reset.epoch, { id: 'trustee:2', seed: 'k2' });
+  const sw = await api.submitCompromiseSwitch(reset.epoch, { id: 'trustee:3', seed: 'k3' });
+  expect(sw.switched).toBe(true);
+  expect(sw.active_version).toBe(2);
 
   // 3-of-5 release quorum + duplicate rejection
   await api.submitQuorumShare(reset.epoch, 'release', 's1', { id: 'trustee:1', seed: 'k1' });
@@ -66,42 +88,85 @@ test('mock mode status, quorum, release codes, forensics gate, and tamper flow m
   expect(codes.bytes).toBe(116);
   expect(codes.chars).toBe(155);
   expect(codes.voice_chars).toBe(36);
+  expect(codes.version).toBe(2);
   expect(codes.sms.startsWith('GP1 ')).toBe(true);
 
+  // v2 switch refused after release opens
+  await expect(
+    api.submitCompromiseSwitch(reset.epoch, { id: 'trustee:4', seed: 'k4' }),
+  ).rejects.toMatchObject({ code: 'WRONG_STATE', status: 409 });
+
   // Forensics blocked while archive is closed
-  await expect(api.analyzeLeak({ preset: 'clean_c7' })).rejects.toMatchObject({
+  await expect(api.analyzeLeak({ preset: 'clean' })).rejects.toMatchObject({
     code: 'ARCHIVE_CLOSED',
     status: 409,
   });
 
-  // Open archive with 3 shares, then analyze & test tamper alert
+  // Open archive with 3 shares, verify all Prince preset IDs, then test tamper alert
   await api.submitQuorumShare(reset.epoch, 'archive', 'a1', { id: 'trustee:1', seed: 'k1' });
   await api.submitQuorumShare(reset.epoch, 'archive', 'a2', { id: 'trustee:2', seed: 'k2' });
   const arch = await api.submitQuorumShare(reset.epoch, 'archive', 'a3', { id: 'trustee:3', seed: 'k3' });
   expect(arch.result).toBe('archive_open');
 
-  const report = await api.analyzeLeak({ preset: 'collusion_2c' });
+  const presets = await api.getForensicsPresets();
+  expect(presets.slice(0, 4).map((p) => p.id)).toEqual(['clean', 'altered', 'collusion_2', 'fabricated']);
+
+  const report = await api.analyzeLeak({ preset: 'collusion_2' });
   expect(report.verdict).toBe('MIXED_SOURCES');
   expect(report.disclaimer).toBe('A result names a paper copy, never a guilty person.');
 
+  const fab = await api.analyzeLeak({ preset: 'fabricated' });
+  expect(fab.verdict).toBe('LIKELY_FABRICATED');
+
+  const setterLeak = await api.analyzeLeak({ preset: 'setter_side' });
+  expect(setterLeak.verdict).toBe('SETTER_SIDE_LEAK');
+  expect(setterLeak.setter_flag.raised).toBe(true);
+
+  const excerpt = await api.analyzeLeak({ preset: 'excerpt_3' });
+  expect(excerpt.verdict).toBe('INCONCLUSIVE');
+
   await api.setTamperMode('paper_questions');
-  await expect(api.analyzeLeak({ preset: 'clean_c7' })).rejects.toMatchObject({
+  await expect(api.analyzeLeak({ preset: 'clean' })).rejects.toMatchObject({
     code: 'TAMPER_DETECTED',
   });
   await api.setTamperMode('off');
+
+  const closedArch = await api.closeArchive();
+  expect(closedArch.archive_open).toBe(false);
 });
 
-test('fairness, merkle 10-hash proof, and audit verify match api_contract.md shapes', async () => {
+test('fairness, anchor, merkle 10-hash proof, close-exam, and audit verify match shared/schemas.py', async () => {
   api.setMockModePreference(true);
+  await api.login('admin', 'demo');
+
   const fairness = await api.getFairness();
   expect(fairness.constraints.papers).toBe(1000);
   expect(fairness.constraints.max_per_setter_seen <= 6).toBe(true);
+
+  const savedRef = await api.saveAnchorRef('https://gist.github.com/example/verify');
+  expect(savedRef.external_ref).toBe('https://gist.github.com/example/verify');
+
+  const anchor = await api.getAnchor();
+  expect(anchor.external_ref).toBe('https://gist.github.com/example/verify');
+  expect(anchor.sign_fpr).toBeTruthy();
+  expect(anchor.audit_fpr).toBeTruthy();
 
   const proof = await api.getMerkleProof(1, 1);
   expect(proof.proof.length).toBe(10);
   expect(proof.ok).toBe(true);
 
+  const closed = await api.closeExam();
+  expect(closed.state).toBe('EXAM_CLOSED');
+  expect(closed.chain_head).toBeTruthy();
+
+  const auditDone = await api.markAuditDone();
+  expect(auditDone.state).toBe('AUDIT_DONE');
+
+  const log = await api.getAuditLog(200);
+  expect(log.entries.length).toBeGreaterThan(0);
+
   const audit = await api.verifyAuditChain();
   expect(audit.ok).toBe(true);
-  expect(audit.checkpoints_ok).toBe(audit.checkpoints);
+  expect(typeof audit.checkpoints_ok).toBe('boolean');
+  expect(audit.checkpoints_ok).toBe(true);
 });

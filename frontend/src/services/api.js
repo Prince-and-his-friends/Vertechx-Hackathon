@@ -137,7 +137,13 @@ async function trusteeSignedFetch(method, path, body, trusteeCred) {
   if (!trusteeCred?.id || !trusteeCred?.seed) {
     throw new ApiError('NOT_AUTHENTICATED', 'Scan a valid trustee card first.', {}, 401);
   }
-  const res = await signedFetch(method, path, body, trusteeCred);
+  let res;
+  try {
+    res = await signedFetch(method, path, body, trusteeCred);
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError('SIGNED_FETCH_ERROR', err?.message || 'Signed request failed.', {}, 0);
+  }
   return handleResponse(res);
 }
 
@@ -217,14 +223,16 @@ function advanceMockReleaseIfReady() {
 }
 
 const MOCK_PRESETS = [
-  { id: 'clean_c7', name: 'Clean Leak (Center 7)', description: '30 exact questions from Center 7 v1 with intact option permutations.', expected_verdict: 'SINGLE_SOURCE' },
-  { id: 'altered_c123', name: 'Altered Leak (Center 123)', description: 'Paraphrased stems and reordered options tracing back to Center 123 v1.', expected_verdict: 'SINGLE_SOURCE' },
-  { id: 'collusion_2c', name: '2-Center Collusion (7 + 123)', description: 'Mixed 30-question leak assembled across Centers 7 and 123.', expected_verdict: 'MIXED_SOURCES' },
+  { id: 'clean', name: 'Clean Leak (Center 7)', description: '30 exact questions from Center 7 v1 with intact option permutations.', expected_verdict: 'SINGLE_SOURCE' },
+  { id: 'altered', name: 'Altered Leak (Center 123)', description: 'Paraphrased stems and reordered options tracing back to Center 123 v1.', expected_verdict: 'SINGLE_SOURCE' },
+  { id: 'collusion_2', name: '2-Center Collusion (7 + 123)', description: 'Mixed 30-question leak assembled across Centers 7 and 123.', expected_verdict: 'MIXED_SOURCES' },
   { id: 'fabricated', name: 'Fabricated Noise', description: 'Non-bank / forged items designed to test uncertainty reporting.', expected_verdict: 'LIKELY_FABRICATED' },
-  { id: 'mix_3c', name: '3-Center Mix', description: 'Leak combining items from three distributed exam centers.', expected_verdict: 'MIXED_SOURCES' },
+  { id: 'collusion_3', name: '3-Center Mix', description: 'Leak combining items from three distributed exam centers.', expected_verdict: 'MIXED_SOURCES' },
+  { id: 'assembled', name: 'Assembled Fabrication', description: 'Synthetically stitched distractors and out-of-bank stems.', expected_verdict: 'LIKELY_FABRICATED' },
   { id: 'setter_side', name: 'Setter-Side Leak', description: 'Concentrated items from a single setter across multiple centers.', expected_verdict: 'SETTER_SIDE_LEAK' },
-  { id: 'partial_reorder', name: 'Partial Option Reorder', description: 'Mixed canonical and watermarked option orders.', expected_verdict: 'SINGLE_SOURCE' },
-  { id: 'excerpt_3q', name: '3-Question Excerpt', description: 'Minimal excerpt testing the INCONCLUSIVE threshold.', expected_verdict: 'INCONCLUSIVE' },
+  { id: 'reordered_full', name: 'Full Option Reorder', description: 'All items reordered to test permutation resilience.', expected_verdict: 'SINGLE_SOURCE' },
+  { id: 'reordered_partial', name: 'Partial Option Reorder', description: 'Mixed canonical and watermarked option orders.', expected_verdict: 'SINGLE_SOURCE' },
+  { id: 'excerpt_3', name: '3-Question Excerpt', description: 'Minimal excerpt testing the INCONCLUSIVE threshold.', expected_verdict: 'INCONCLUSIVE' },
 ];
 
 function buildMockForensicsReport(presetId, text) {
@@ -248,9 +256,9 @@ function buildMockForensicsReport(presetId, text) {
     );
   }
 
-  const key = presetId || (text?.toLowerCase().includes('forged') ? 'fabricated' : 'clean_c7');
+  const key = presetId || (text?.toLowerCase().includes('forged') ? 'fabricated' : 'clean');
 
-  if (key === 'fabricated') {
+  if (key === 'fabricated' || key === 'assembled') {
     return {
       merkle: { ok: true, root: mockState.root },
       summary: { leaked: 18, exact: 0, altered: 2, unmatched: 16 },
@@ -272,8 +280,8 @@ function buildMockForensicsReport(presetId, text) {
     };
   }
 
-  if (key === 'collusion_2c' || key === 'mix_3c') {
-    const centers = key === 'mix_3c' ? [7, 123, 219] : [7, 123];
+  if (key === 'collusion_2' || key === 'collusion_3') {
+    const centers = key === 'collusion_3' ? [7, 123, 219] : [7, 123];
     return {
       merkle: { ok: true, root: mockState.root },
       summary: { leaked: 30, exact: 22, altered: 6, unmatched: 2 },
@@ -329,7 +337,7 @@ function buildMockForensicsReport(presetId, text) {
     };
   }
 
-  if (key === 'excerpt_3q') {
+  if (key === 'excerpt_3') {
     return {
       merkle: { ok: true, root: mockState.root },
       summary: { leaked: 3, exact: 2, altered: 0, unmatched: 1 },
@@ -351,10 +359,10 @@ function buildMockForensicsReport(presetId, text) {
     };
   }
 
-  const targetCenter = key === 'altered_c123' ? 123 : 7;
+  const targetCenter = key === 'altered' ? 123 : 7;
   return {
     merkle: { ok: true, root: mockState.root },
-    summary: { leaked: 30, exact: key === 'altered_c123' ? 11 : 27, altered: key === 'altered_c123' ? 16 : 2, unmatched: 1 },
+    summary: { leaked: 30, exact: key === 'altered' ? 11 : 27, altered: key === 'altered' ? 16 : 2, unmatched: 1 },
     matches: [
       { leak_pos: 1, q_id: 108, score: 1.0, kind: 'exact', observed_perm: 14 },
       { leak_pos: 2, q_id: 244, score: 0.96, kind: 'exact', observed_perm: 7 },
@@ -713,7 +721,7 @@ export async function verifyAuditChain() {
       ok: true,
       length: mockState.audit_entries.length,
       checkpoints: ckpts,
-      checkpoints_ok: ckpts,
+      checkpoints_ok: true,
       first_bad_id: null,
       reason: null,
     };
