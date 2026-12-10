@@ -1,4 +1,489 @@
-// Owner: Sanmay. C0 stub.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  Camera,
+  CheckCircle2,
+  KeyRound,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  clearTrusteeCard,
+  getTrusteeCard,
+  saveTrusteeCard,
+} from '../lib/offlineStore.js';
+import { startScan } from '../lib/qrScan.js';
+import { b64uDecode, fingerprint, pubFromSeed } from '../lib/webcrypto.js';
+import {
+  getStatus,
+  isMockMode,
+  submitCompromiseSwitch,
+  submitQuorumShare,
+} from '../services/api.js';
+import { Countdown } from '../components/Countdown.jsx';
+import { ErrorBanner } from '../components/ErrorBanner.jsx';
+import { GlassCard } from '../components/GlassCard.jsx';
+import { HashText } from '../components/HashText.jsx';
+import { NavShell } from '../components/NavShell.jsx';
+import { QuorumMeter } from '../components/QuorumMeter.jsx';
+import { StatusBadge } from '../components/StatusBadge.jsx';
+
 export default function TrusteePortal() {
-  return <main className="p-6"><h1 className="text-2xl font-semibold">TrusteePortal</h1><p>C0 stub (owner: Sanmay)</p></main>
+  const [status, setStatus] = useState(null);
+  const [card, setCard] = useState(null);
+  const [pubFpr, setPubFpr] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [manualJson, setManualJson] = useState('');
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [busyAction, setBusyAction] = useState('');
+  const [waitingQuorum, setWaitingQuorum] = useState(false);
+  const stopScanRef = useRef(null);
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const next = await getStatus();
+      setStatus(next);
+      return next;
+    } catch (err) {
+      setError(err);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (!cancelled) {
+        await loadStatus();
+        try {
+          const saved = await getTrusteeCard();
+          if (!cancelled && saved) setCard(saved);
+        } catch {
+          if (typeof sessionStorage !== 'undefined') {
+            const raw = sessionStorage.getItem('ghost_fallback_trustee_card');
+            if (!cancelled && raw) setCard(JSON.parse(raw));
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadStatus]);
+
+  useEffect(() => {
+    if (!card?.k) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const seedBytes = b64uDecode(card.k);
+        const pub = pubFromSeed(seedBytes);
+        const fpr = await fingerprint(pub);
+        if (!cancelled) setPubFpr(fpr);
+      } catch {
+        if (!cancelled) setPubFpr('LOCAL-CARD');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [card]);
+
+  // Poll only while waiting for quorum
+  useEffect(() => {
+    if (!waitingQuorum) return undefined;
+    const id = setInterval(async () => {
+      const next = await loadStatus();
+      if (next && next.quorum?.release >= 3 && next.quorum?.archive >= 3) {
+        setWaitingQuorum(false);
+      }
+    }, 2000);
+    return () => clearInterval(id);
+  }, [waitingQuorum, loadStatus]);
+
+  useEffect(() => {
+    return () => {
+      if (stopScanRef.current) {
+        stopScanRef.current().catch?.(() => {});
+      }
+    };
+  }, []);
+
+  const handleParsedCardText = useCallback(
+    async (rawText) => {
+      setError(null);
+      setNotice('');
+      let parsed;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        setError({ code: 'BAD_CARD', message: 'QR payload is not valid JSON.' });
+        return false;
+      }
+
+      if (parsed?.t !== 'trustee' || !parsed?.i || !parsed?.k || !parsed?.rs || !parsed?.as) {
+        setError({
+          code: 'BAD_CARD',
+          message: 'Not a valid trustee card payload (missing required fields).',
+        });
+        return false;
+      }
+
+      const currentStatus = status || (await loadStatus());
+      if (currentStatus?.epoch && Number(parsed.e) !== Number(currentStatus.epoch)) {
+        setError({
+          code: 'OLD_CARD',
+          message: `Old card: card epoch ${parsed.e} does not match active epoch ${currentStatus.epoch}.`,
+        });
+        return false;
+      }
+
+      try {
+        await saveTrusteeCard(parsed);
+      } catch {
+        // Fallback while C0 offlineStore stub is still unimplemented
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('ghost_fallback_trustee_card', JSON.stringify(parsed));
+        }
+      }
+      setCard(parsed);
+      setManualJson('');
+      setNotice(`Trustee ${parsed.i} card saved for epoch ${parsed.e}.`);
+      return true;
+    },
+    [status, loadStatus],
+  );
+
+  const handleStartScan = async () => {
+    setError(null);
+    setScanning(true);
+    try {
+      const stop = await startScan('trustee-qr-reader', async (text) => {
+        const ok = await handleParsedCardText(text);
+        if (ok) {
+          await stop?.();
+          stopScanRef.current = null;
+          setScanning(false);
+        }
+      });
+      stopScanRef.current = stop;
+    } catch (err) {
+      setScanning(false);
+      setError({
+        code: 'SCAN_ERROR',
+        message: err?.message || 'Camera unavailable. Paste card JSON below instead.',
+      });
+    }
+  };
+
+  const handleStopScan = async () => {
+    try {
+      await stopScanRef.current?.();
+    } finally {
+      stopScanRef.current = null;
+      setScanning(false);
+    }
+  };
+
+  const handleForgetCard = async () => {
+    try {
+      await clearTrusteeCard();
+    } catch {
+      // Ignore while C0 offlineStore stub is unimplemented
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('ghost_fallback_trustee_card');
+    }
+    setCard(null);
+    setPubFpr('');
+    setNotice('Trustee card cleared from this device.');
+  };
+
+  const handleLoadMockCard = async () => {
+    const epoch = status?.epoch || 7;
+    const sampleIndex = ((status?.quorum?.release || 0) % 5) + 1;
+    const sample = {
+      t: 'trustee',
+      e: epoch,
+      i: sampleIndex,
+      k: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      rs: 'AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      as: 'AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    };
+    await handleParsedCardText(JSON.stringify(sample));
+  };
+
+  const handleApproveRelease = async () => {
+    if (!card) return;
+    setBusyAction('release');
+    setError(null);
+    setNotice('');
+    try {
+      const res = await submitQuorumShare(
+        card.e,
+        'release',
+        card.rs,
+        { id: `trustee:${card.i}`, seed: card.k },
+      );
+      setWaitingQuorum(res.count < res.threshold);
+      setNotice(
+        res.result === 'released'
+          ? 'Quorum reached and T0 passed — release is OPEN!'
+          : res.result === 'armed'
+            ? '3/3 quorum armed! Tokens release automatically at T0.'
+            : `Release share accepted (${res.count}/${res.threshold}).`,
+      );
+      await loadStatus();
+    } catch (err) {
+      setError(err);
+      await loadStatus();
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleApproveArchive = async () => {
+    if (!card) return;
+    setBusyAction('archive');
+    setError(null);
+    setNotice('');
+    try {
+      const res = await submitQuorumShare(
+        card.e,
+        'archive',
+        card.as,
+        { id: `trustee:${card.i}`, seed: card.k },
+      );
+      setWaitingQuorum(res.count < res.threshold);
+      setNotice(
+        res.result === 'archive_open'
+          ? '3/3 archive quorum reached — Forensics Lab is now unlocked!'
+          : `Archive share accepted (${res.count}/${res.threshold}).`,
+      );
+      await loadStatus();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSwitchV2 = async () => {
+    if (!card) return;
+    setBusyAction('switch');
+    setError(null);
+    setNotice('');
+    try {
+      const res = await submitCompromiseSwitch(
+        card.e,
+        { id: `trustee:${card.i}`, seed: card.k },
+        1,
+        2,
+      );
+      setNotice(
+        res.switched
+          ? 'v2 switch approved! Active version is now v2.'
+          : `v2 switch vote recorded (${res.count}/${res.threshold}).`,
+      );
+      await loadStatus();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const epochMismatch = Boolean(card && status?.epoch && Number(card.e) !== Number(status.epoch));
+
+  return (
+    <NavShell
+      rightMeta={
+        status && (
+          <div className="row-wrap">
+            <StatusBadge label={`Epoch ${status.epoch}`} tone="cyan" />
+            <StatusBadge label={status.state} pulse />
+            <Countdown t0={status.t0} serverTime={status.server_time} />
+          </div>
+        )
+      }
+    >
+      <div className="trustee-container stack-md">
+        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+
+        {notice && (
+          <div className="banner banner-success">
+            <div className="row-wrap">
+              <CheckCircle2 size={17} />
+              <span>{notice}</span>
+            </div>
+          </div>
+        )}
+
+        {/* 1. Card Scan / Device Key */}
+        <GlassCard
+          title="1. Trustee Card"
+          subtitle="Scan your printed QR card (Ed25519 key stays on this phone)"
+          icon={KeyRound}
+        >
+          {card ? (
+            <div className="stack-md">
+              <div className="row-between">
+                <div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>
+                    Trustee {card.i}, epoch {card.e}
+                  </div>
+                  <div className="row-wrap" style={{ marginTop: 6 }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>TrusteePub:</span>
+                    <HashText value={(card?.k && pubFpr) || 'Computing…'} allowExpand={false} />
+                  </div>
+                </div>
+                {epochMismatch && <StatusBadge label="Old card" tone="red" />}
+              </div>
+
+              <div className="row-wrap">
+                <button type="button" className="btn btn-sm btn-danger" onClick={handleForgetCard}>
+                  <Trash2 size={14} /> Forget card
+                </button>
+                <button type="button" className="btn btn-sm" onClick={loadStatus}>
+                  <RefreshCw size={14} /> Refresh status
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="stack-md">
+              <div className="row-wrap">
+                {!scanning ? (
+                  <button type="button" className="btn btn-primary btn-block" onClick={handleStartScan}>
+                    <Camera size={16} /> Scan Trustee QR Card
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-danger btn-block" onClick={handleStopScan}>
+                    Stop Camera Scanner
+                  </button>
+                )}
+              </div>
+
+              {scanning && <div id="trustee-qr-reader" className="qr-scanner-box" />}
+
+              <div>
+                <label className="field-label" htmlFor="manual-card-json">
+                  Or paste card JSON manually
+                </label>
+                <textarea
+                  id="manual-card-json"
+                  className="textarea"
+                  style={{ minHeight: 88 }}
+                  placeholder='{"t":"trustee","e":7,"i":1,"k":"...","rs":"...","as":"..."}'
+                  value={manualJson}
+                  onChange={(e) => setManualJson(e.target.value)}
+                />
+                <div className="row-wrap" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!manualJson.trim()}
+                    onClick={() => handleParsedCardText(manualJson)}
+                  >
+                    <Upload size={14} /> Load pasted card
+                  </button>
+                  {isMockMode() && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-amber"
+                      onClick={handleLoadMockCard}
+                    >
+                      Demo: Load Mock Trustee Card
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </GlassCard>
+
+        {/* 2. Approve Release */}
+        <GlassCard
+          title="2. Approve Release"
+          subtitle="Submits your signed release share (rs) to arm T0 paper release"
+          icon={CheckCircle2}
+        >
+          <div className="stack-md">
+            <QuorumMeter
+              label="Release Quorum"
+              count={status?.quorum?.release ?? 0}
+              threshold={status?.threshold ?? 3}
+              armedLabel={status?.tokens_ready ? 'RELEASE OPEN' : 'ARMED'}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-lg btn-block"
+              disabled={!card || epochMismatch || Boolean(busyAction)}
+              onClick={handleApproveRelease}
+            >
+              {busyAction === 'release' ? 'Signing & Sending…' : 'Approve Release (Sign Share)'}
+            </button>
+          </div>
+        </GlassCard>
+
+        {/* 3. Approve v2 Switch */}
+        <GlassCard
+          title="3. Emergency v2 Switch"
+          subtitle="Revokes v1 and switches to Group B (v2). Refused once release opens."
+          icon={ShieldAlert}
+        >
+          <div className="stack-md">
+            <QuorumMeter
+              label="v2 Compromise Switch"
+              count={status?.quorum?.switch ?? 0}
+              threshold={status?.threshold ?? 3}
+              armedLabel="v2 ACTIVE"
+            />
+            <button
+              type="button"
+              className="btn btn-amber btn-block"
+              disabled={!card || epochMismatch || Boolean(busyAction)}
+              onClick={handleSwitchV2}
+            >
+              {busyAction === 'switch' ? 'Signing Vote…' : 'Approve v2 Switch (Revoke v1)'}
+            </button>
+          </div>
+        </GlassCard>
+
+        {/* 4. Open Archive for Forensics */}
+        <GlassCard
+          title="4. Open Archive for Forensics"
+          subtitle="One-tap leak drill approval: submits your archive share (as)"
+          icon={Archive}
+        >
+          <div className="stack-md">
+            <QuorumMeter
+              label="Archive Quorum"
+              count={status?.quorum?.archive ?? 0}
+              threshold={status?.threshold ?? 3}
+              armedLabel="ARCHIVE OPEN"
+            />
+            <button
+              type="button"
+              className="btn btn-violet btn-lg btn-block"
+              disabled={!card || epochMismatch || Boolean(busyAction)}
+              onClick={handleApproveArchive}
+            >
+              {busyAction === 'archive' ? 'Signing & Sending…' : 'Approve Archive Open (1-Tap)'}
+            </button>
+          </div>
+        </GlassCard>
+
+        <div className="banner banner-info">
+          <span>
+            <strong>Signing guarantee:</strong> Your <code>TrusteeKey</code> seed never leaves this
+            device. Only Ed25519 request signatures and the selected share are transmitted.
+          </span>
+        </div>
+      </div>
+    </NavShell>
+  );
 }

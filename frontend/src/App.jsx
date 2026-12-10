@@ -1,16 +1,28 @@
-// Owner: Sanmay (route table created at C0). Keep the /center/:id route exactly as is.
-import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import './styles/components.css';
+import { GlassCard } from './components/GlassCard.jsx';
+import { Skeleton } from './components/Skeleton.jsx';
 
-const HQDashboard = lazy(() => import('./pages/HQDashboard.jsx'))
-const TrusteePortal = lazy(() => import('./pages/TrusteePortal.jsx'))
-const ForensicsLab = lazy(() => import('./pages/ForensicsLab.jsx'))
-const AuditMerkleView = lazy(() => import('./pages/AuditMerkleView.jsx'))
-const CenterPWA = lazy(() => import('./pages/CenterPWA.jsx'))
+const HQDashboard = lazy(() => import('./pages/HQDashboard.jsx'));
+const TrusteePortal = lazy(() => import('./pages/TrusteePortal.jsx'));
+const ForensicsLab = lazy(() => import('./pages/ForensicsLab.jsx'));
+const AuditMerkleView = lazy(() => import('./pages/AuditMerkleView.jsx'));
+const CenterPWA = lazy(() => import('./pages/CenterPWA.jsx'));
+
+function RouteFallback() {
+  return (
+    <div style={{ maxWidth: 960, margin: '48px auto', padding: '0 16px' }}>
+      <GlassCard title="Loading Ghost Paper module…">
+        <Skeleton lines={4} height={20} />
+      </GlassCard>
+    </div>
+  );
+}
 
 export default function App() {
   return (
-    <Suspense fallback={<div className="p-6">Loading…</div>}>
+    <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/" element={<Navigate to="/hq" replace />} />
         <Route path="/hq" element={<HQDashboard />} />
@@ -21,5 +33,5 @@ export default function App() {
         <Route path="*" element={<Navigate to="/hq" replace />} />
       </Routes>
     </Suspense>
-  )
+  );
 }
