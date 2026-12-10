@@ -123,8 +123,35 @@ async function runUnlockCase(c) {
   const epoch = c.epoch
   const center = c.center ?? c.c
   const ver = c.ver ?? c.version ?? c.v
-  const S = bytesFrom(c, 'S')
   const F = bytesFrom(c, 'F')
+  const signPub = bytesFrom(c, 'sign_pub')
+
+  if (c.expect === 'fail') {
+    // Negative unlock vectors copy positive metadata from case_v1 and mutate one field,
+    // so run the real CenterPWA unlock order (CONTRACT §6) rather than checking copied metadata.
+    const parsed = parseToken(c.token_b64u ?? c.token_b64 ?? c.token)
+    if (!verifyToken(parsed, signPub)) throw new Error('verifyToken returned false')
+    if (parsed.epoch !== epoch || parsed.center !== center || parsed.ver !== ver) {
+      throw new Error('token header fields mismatch')
+    }
+    const ctBlob = bytesFrom(c, 'ct_blob')
+    const ctSha = sha256(ctBlob)
+    if (hexEncode(parsed.bundlePrefix) !== hexEncode(ctSha.subarray(0, 12))) {
+      throw new Error('token bundle prefix mismatch against ct_blob')
+    }
+    await openPaper({
+      F,
+      seed2: parsed.seed2,
+      epoch,
+      center,
+      ver,
+      ctBlob,
+      wrappedDek: bytesFrom(c, 'wrapped_dek'),
+    })
+    return
+  }
+
+  const S = bytesFrom(c, 'S')
 
   const aad = aadBytes(epoch, center, ver)
   assertBytesMatch(aad, c, 'aad')
@@ -154,16 +181,16 @@ async function runUnlockCase(c) {
   }
 
   const signSeed = await hkdf(S, te.encode('sign'), 32)
-  const signPub = pubFromSeed(signSeed)
+  const derivedSignPub = pubFromSeed(signSeed)
   assertBytesMatch(signSeed, c, 'sign_seed')
-  assertBytesMatch(signPub, c, 'sign_pub')
+  assertBytesMatch(derivedSignPub, c, 'sign_pub')
   if (c.sign_fpr !== undefined) {
-    const signFpr = await fingerprint(signPub)
+    const signFpr = await fingerprint(derivedSignPub)
     if (signFpr !== c.sign_fpr) throw new Error(`sign_fpr mismatch: ${signFpr} != ${c.sign_fpr}`)
   }
 
   const parsed = parseToken(c.token_b64u ?? c.token_b64 ?? c.token)
-  if (!verifyToken(parsed, signPub)) throw new Error('verifyToken returned false')
+  if (!verifyToken(parsed, derivedSignPub)) throw new Error('verifyToken returned false')
   if (parsed.epoch !== epoch || parsed.center !== center || parsed.ver !== ver) {
     throw new Error('token header fields mismatch')
   }

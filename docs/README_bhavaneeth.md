@@ -13,5 +13,11 @@ Owner: Bhavaneeth. Record features added / changed / removed, endpoints, tables,
 - Added `frontend/src/lib/offlineStore.js`: isolated `idb-keyval` IndexedDB stores per vault item (`center-card`, `package`, `pins`, `timer`, `receipts`, `pin-hash`, `trustee-card`), PBKDF2-SHA256 center PIN hashing, `resetSession()`, and a defensive guard rejecting plaintext `questions` persistence.
 - Added `frontend/src/lib/qrScan.js`: `html5-qrcode` rear-camera (`facingMode: 'environment'`) wrapper returning an idempotent `stop` function (requires HTTPS on phones).
 - Added `frontend/src/lib/centerApi.js`: `sync(c)`, `fetchToken(epoch, c)`, and `postReceipts(c, list)` using `signedFetch` with `center:c` and `CenterApiError` preserving backend `detail` codes/extras.
-- Implemented `frontend/scripts/check_vectors.mjs` (Node 20+ CLI runner validating pass/fail vector cases) and unit tests in `frontend/src/lib/webcrypto.test.js`.
+- Implemented `frontend/scripts/check_vectors.mjs` (Node 20+ CLI runner validating pass/fail vector cases, including real CenterPWA rejection paths for negative unlock vectors and BigInt Shamir combine over 2^521 - 1) and unit tests in `frontend/src/lib/webcrypto.test.js`.
+- Merged `origin/zaahid` (`e71d7d4`) into `bhavaneeth` with zero conflicts.
+- Test results:
+  - `node frontend/scripts/check_vectors.mjs`: `PASS 14 / FAIL 0` against `shared/test_vectors.json`.
+  - `cd frontend && npm test`: `9/9` passed (`src/lib/webcrypto.test.js`).
+  - `cd frontend && npm run build`: succeeded (`vite v8.4.2`, `PWA v2.0.0`, 14 precache entries).
+  - `pytest -q`: `14 passed, 2 failed` in Zaahid's `backend/tests/test_crypto_release.py` (`test_release_gate_five_shares_before_t0_bad_share_and_unlock`, `test_v2_switch_archive_quorum_receipts_and_reset_hygiene`) due to `T0_DELAY_S=2` expiring during setup + bad-share tests before the 5 valid shares arrived (`CROSS-TEAM REQUEST -> Zaahid`).
 - Known limits: Same as CONTRACT §10 (`TIMELOCK=off` policy gate; client-side PIN/timer; `CenterPWA.jsx` UI still C0 stub until C2).
