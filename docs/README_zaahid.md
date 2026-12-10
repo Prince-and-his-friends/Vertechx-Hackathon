@@ -89,12 +89,12 @@ Run the backend test suite from repo root (`pytest.ini` sets `pythonpath = .` an
 python -m pytest -v -s
 ```
 - **Result (Zaahid branch):** `20 passed` (`18/18` in `backend/tests/test_crypto_release.py` including restart-recovery, boundary values, concurrent WAL writes, Check 13 wrong AuthKey / old-epoch card rejection after hard reset, and auto-generated default password seeding + `2/2` in `backend/tests/test_scaffold.py` via `backend.main:app`; Step B/C tests in `test_crypto_release.py` use monkeypatched fakes for Prince's modules so `zaahid` passes standalone).
-- **C2 `policy-gate` integration verification (`origin/backup` `3a669dc`, detached worktree):**
-  - `pytest`: **`29 passed in 14.86s`** (`16` Zaahid + `11` Prince + `2` Scaffold).
+- **C3 integration verification (`origin/backup` `8a93fa0`, detached worktree):**
+  - `pytest`: **`32 passed in 18.61s`** (`18` Zaahid + `12` Prince + `2` Scaffold).
   - `python -m backend.verify_all`: **`PASS 12 / FAIL 0 / NOT VERIFIED 2`** (`Check #7 TIMELOCK=off: policy gate`, `Check #14 manual real-phone checklist`).
   - `node frontend/scripts/check_vectors.mjs`: **`PASS 14 / FAIL 0`** against `shared/test_vectors.json`.
   - `cd frontend && npm test`: **`17 passed`** (`4` test files: `api.test.js`, `webcrypto.test.js`, `centerPwa.test.jsx`, `ui.test.jsx`).
-  - `cd frontend && npm run build`: **built in 321ms** (`vite v8.4.2`, PWA v2.0.0, 23 precache entries).
+  - `cd frontend && npm run build`: **built in 304ms** (`vite v8.4.2`, PWA v2.0.0, 23 precache entries).
   - Zero-mock backend E2E lifecycle via `backend.main:app`: **`ZERO_MOCK_E2E_INTEGRATION_OK`** (`hard reset` in **`4.084s`** with Prince's real 3,000-question bank & 1,000 IRT-balanced papers).
 
 ---
