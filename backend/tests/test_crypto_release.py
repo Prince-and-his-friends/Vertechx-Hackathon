@@ -1255,6 +1255,85 @@ def test_quorum_armed_restart_recovery_and_concurrency(ghost_env):
         conn.close()
 
 
+def test_wrong_auth_key_and_old_epoch_card_rejected_after_hard_reset(ghost_env):
+    client = ghost_env["client"]
+    artifacts = ghost_env["artifacts_dir"]
+    admin = _login(client, "admin", "admin-secret-pw")
+    adm_hdr = {"Authorization": f"Bearer {admin['token']}"}
+
+    # Epoch 1 hard reset.
+    r1 = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert r1.status_code == 200
+    epoch1 = r1.json()["epoch"]
+    c1_card_e1 = _load_card(artifacts, "center_1.json")
+    assert c1_card_e1["e"] == epoch1
+    c1_auth_e1 = cc.b64u(cc.hkdf(cc.unb64u(c1_card_e1["f"]), b"auth", 32))
+
+    # Random wrong AuthKey rejected on sync.
+    wrong_seed = cc.b64u(secrets.token_bytes(32))
+    wrong_hdr = _signed_headers(
+        client, "center:1", wrong_seed, "GET", "/api/centers/1/sync"
+    )
+    r_wrong = client.get("/api/centers/1/sync", headers=wrong_hdr)
+    assert r_wrong.status_code == 401
+    assert r_wrong.json()["detail"]["error"] == "BAD_SIGNATURE"
+
+    # Epoch 1 card succeeds in epoch 1.
+    ok_e1 = client.get(
+        "/api/centers/1/sync",
+        headers=_signed_headers(
+            client, "center:1", c1_auth_e1, "GET", "/api/centers/1/sync"
+        ),
+    )
+    assert ok_e1.status_code == 200
+
+    # Epoch 2 hard reset rotates F / AuthPub; old epoch 1 card must be rejected.
+    r2 = client.post("/api/admin/reset?mode=hard", headers=adm_hdr)
+    assert r2.status_code == 200
+    epoch2 = r2.json()["epoch"]
+    assert epoch2 == epoch1 + 1
+
+    old_hdr = _signed_headers(
+        client, "center:1", c1_auth_e1, "GET", "/api/centers/1/sync"
+    )
+    r_old = client.get("/api/centers/1/sync", headers=old_hdr)
+    assert r_old.status_code == 401
+    assert r_old.json()["detail"]["error"] == "BAD_SIGNATURE"
+
+    # New epoch 2 card succeeds.
+    c1_card_e2 = _load_card(artifacts, "center_1.json")
+    assert c1_card_e2["e"] == epoch2
+    assert c1_card_e2["f"] != c1_card_e1["f"]
+    c1_auth_e2 = cc.b64u(cc.hkdf(cc.unb64u(c1_card_e2["f"]), b"auth", 32))
+    ok_e2 = client.get(
+        "/api/centers/1/sync",
+        headers=_signed_headers(
+            client, "center:1", c1_auth_e2, "GET", "/api/centers/1/sync"
+        ),
+    )
+    assert ok_e2.status_code == 200
+    assert ok_e2.json()["epoch"] == epoch2
+
+
+def test_auto_generated_passwords_when_unset(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GHOST_DB", str(tmp_path / "autopw.db"))
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("ANALYST_PASSWORD", raising=False)
+
+    auth.ensure_users()
+    out = capsys.readouterr().out
+    assert "Generated initial admin password:" in out
+    assert "Generated initial analyst password:" in out
+
+    admin_pw = [
+        line.split(": ", 1)[1].strip()
+        for line in out.splitlines()
+        if "Generated initial admin password:" in line
+    ][0]
+    res = auth.authenticate_user("admin", admin_pw)
+    assert res["role"] == "admin"
+
+
 def test_setup_1000_papers_performance(tmp_path, monkeypatch):
     """Benchmark full 500-center / 1,000-paper setup_ceremony.run latency."""
     monkeypatch.setenv("GHOST_DB", str(tmp_path / "perf.db"))
