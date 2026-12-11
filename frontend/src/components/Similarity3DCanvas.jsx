@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useNearViewport } from './useNearViewport.js';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -24,7 +25,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { niceTicks } from './chartUtils.js';
+import { chartPixelRatio, niceTicks } from './chartUtils.js';
 
 const DEG = Math.PI / 180;
 const AZ0 = -32 * DEG;
@@ -70,7 +71,7 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
     tip.remove();
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(chartPixelRatio());
   renderer.setClearColor(0x000000, 0);
 
   const scene = new Scene();
@@ -359,6 +360,19 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
 
   let drag = null;
   let movedDist = 0;
+  // Hover picks at most once per frame and never re-renders WebGL: the tooltip is HTML.
+  let hoverRaf = 0;
+  let hoverXY = null;
+  const scheduleHover = (x, y) => {
+    hoverXY = [x, y];
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (disposed || drag || !hoverXY) return;
+      hoveredRec = pickRec(hoverXY[0], hoverXY[1]);
+      updateTip();
+    });
+  };
   host.dataset.drag = finePointer ? 'idle' : 'off';
 
   const onDown = (e) => {
@@ -379,11 +393,7 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
       invalidate();
       return;
     }
-    if (e.pointerType !== 'touch') {
-      hoveredRec = pickRec(e.clientX, e.clientY);
-      updateTip();
-      invalidate();
-    }
+    if (e.pointerType !== 'touch') scheduleHover(e.clientX, e.clientY);
   };
   const onUp = (e) => {
     if (drag) {
@@ -404,6 +414,7 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
     }
   };
   const onLeave = () => {
+    hoverXY = null;
     if (!drag) {
       hoveredRec = null;
       tip.hidden = true;
@@ -471,6 +482,7 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(hoverRaf);
       ro.disconnect();
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -494,8 +506,15 @@ function createSimilarityScene(host, { blocks, nBlocks, metric, thresholdPct, si
 export default function Similarity3DCanvas(props) {
   const hostRef = useRef(null);
   const { blocks, nBlocks, metric, thresholdPct, singlePaperData, viewMode, height = 310, ariaLabel, onUnsupported, onSelectPair } = props;
+  // Callbacks live in a ref so a parent re-render never rebuilds the WebGL scene.
+  const callbacks = useRef({ onUnsupported, onSelectPair });
+  useEffect(() => {
+    callbacks.current = { onUnsupported, onSelectPair };
+  });
+  const near = useNearViewport(hostRef);
 
   useEffect(() => {
+    if (!near) return undefined;
     const api = createSimilarityScene(hostRef.current, {
       blocks,
       nBlocks,
@@ -504,14 +523,14 @@ export default function Similarity3DCanvas(props) {
       singlePaperData,
       viewMode,
       height,
-      onSelectPair,
+      onSelectPair: (item) => callbacks.current.onSelectPair?.(item),
     });
     if (!api) {
-      onUnsupported?.();
+      callbacks.current.onUnsupported?.();
       return undefined;
     }
     return () => api.dispose();
-  }, [blocks, nBlocks, metric, thresholdPct, singlePaperData, viewMode, height, onUnsupported, onSelectPair]);
+  }, [near, blocks, nBlocks, metric, thresholdPct, singlePaperData, viewMode, height]);
 
   return <div ref={hostRef} className="chart3d" style={{ height }} role="img" aria-label={ariaLabel} />;
 }

@@ -122,65 +122,13 @@
 .plus.p3 { top: 473px; left: calc(50% - 427px); }
 .plus.p4 { top: 473px; left: calc(50% + 413px); }
 
-/* ---- Header ---- */
-.login-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px clamp(16px, 4vw, 36px);
-}
-
-.login-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.login-brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.login-brand-text b {
-  font-family: var(--font-display);
-  letter-spacing: 0.12em;
-  font-size: 15px;
-}
-
-.login-brand-text small {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--solar-2);
-  text-transform: uppercase;
-}
-
-.login-secure-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #d1fae5;
-  background: rgba(6, 40, 30, 0.45);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
 /* ---- Hero ---- */
 .login-main {
   flex: 1;
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: clamp(8px, 3vh, 36px) clamp(16px, 4vw, 32px) 40px;
+  padding: calc(clamp(8px, 3vh, 36px) + 72px) clamp(16px, 4vw, 32px) 40px;
   text-align: center;
 }
 
@@ -254,7 +202,6 @@
   background: linear-gradient(180deg, rgba(30, 41, 59, 0.58), rgba(8, 12, 22, 0.7));
   border: 1px solid rgba(186, 230, 253, 0.18);
   backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   box-shadow:
     0 30px 90px rgba(0, 0, 0, 0.6),
     0 0 0 1px rgba(255, 255, 255, 0.02),
@@ -509,7 +456,6 @@
     background: linear-gradient(180deg, rgba(30, 41, 59, 0.42), rgba(8, 12, 22, 0.55));
     border: 1px solid rgba(186, 230, 253, calc(0.1 + var(--prox) * 0.3));
     backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
     opacity: calc(0.5 + var(--prox) * 0.5);
     transition: transform 500ms var(--ease-out), opacity 300ms ease, border-color 300ms ease, box-shadow 300ms ease;
     animation: login-rise 900ms var(--ease-out) 260ms both;
@@ -736,8 +682,8 @@
     letter-spacing: 0.18em;
   }
 
-  .login-secure-pill {
-    display: none;
+  .login-main {
+    padding-top: calc(clamp(8px, 3vh, 36px) + 44px);
   }
 
   .login-card {

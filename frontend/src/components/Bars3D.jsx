@@ -21,7 +21,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { DEFAULT_COLORS, niceTicks } from './chartUtils.js';
+import { chartPixelRatio, DEFAULT_COLORS, niceTicks } from './chartUtils.js';
 
 /*
  * Interactive 3D bar chart (three.js). Loaded lazily by <Chart3D>, so three.js stays out of
@@ -83,7 +83,7 @@ function createChart(host, cfg) {
     tip.remove();
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(chartPixelRatio());
   renderer.setClearColor(0x000000, 0);
 
   const scene = new Scene();

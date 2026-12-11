@@ -29,6 +29,7 @@ import { HashText } from '../components/HashText.jsx';
 import { NavShell } from '../components/NavShell.jsx';
 import { QuorumMeter } from '../components/QuorumMeter.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
+import { useTrusteeApprovals } from '../lib/trusteeApprovals.js';
 
 export default function TrusteePortal() {
   const [status, setStatus] = useState(null);
@@ -40,6 +41,7 @@ export default function TrusteePortal() {
   const [notice, setNotice] = useState('');
   const [busyAction, setBusyAction] = useState('');
   const [waitingQuorum, setWaitingQuorum] = useState(false);
+  const { approved, markApproved } = useTrusteeApprovals(status);
   const stopScanRef = useRef(null);
 
   const loadStatus = useCallback(async () => {
@@ -274,6 +276,7 @@ export default function TrusteePortal() {
         card.rs,
         { id: `trustee:${card.i}`, seed: card.k },
       );
+      markApproved(card.e, card.i, 'release');
       setWaitingQuorum(res.count < res.threshold);
       setNotice(
         res.result === 'released'
@@ -284,7 +287,12 @@ export default function TrusteePortal() {
       );
       await loadStatus();
     } catch (err) {
-      setError(err);
+      if (err?.code === 'DUPLICATE') {
+        markApproved(card.e, card.i, 'release');
+        setNotice('You have already approved the release.');
+      } else {
+        setError(err);
+      }
       await loadStatus();
     } finally {
       setBusyAction('');
@@ -303,6 +311,7 @@ export default function TrusteePortal() {
         card.as,
         { id: `trustee:${card.i}`, seed: card.k },
       );
+      markApproved(card.e, card.i, 'archive');
       setWaitingQuorum(res.count < res.threshold);
       setNotice(
         res.result === 'archive_open'
@@ -311,7 +320,13 @@ export default function TrusteePortal() {
       );
       await loadStatus();
     } catch (err) {
-      setError(err);
+      if (err?.code === 'DUPLICATE') {
+        markApproved(card.e, card.i, 'archive');
+        setNotice('You have already approved opening the archive.');
+        await loadStatus();
+      } else {
+        setError(err);
+      }
     } finally {
       setBusyAction('');
     }
@@ -329,6 +344,7 @@ export default function TrusteePortal() {
         1,
         2,
       );
+      markApproved(card.e, card.i, 'switch');
       setNotice(
         res.switched
           ? 'v2 switch approved! Active version is now v2.'
@@ -336,13 +352,30 @@ export default function TrusteePortal() {
       );
       await loadStatus();
     } catch (err) {
-      setError(err);
+      if (err?.code === 'DUPLICATE') {
+        markApproved(card.e, card.i, 'switch');
+        setNotice('You have already approved the v2 switch.');
+        await loadStatus();
+      } else {
+        setError(err);
+      }
     } finally {
       setBusyAction('');
     }
   };
 
   const epochMismatch = Boolean(card && status?.epoch && Number(card.e) !== Number(status.epoch));
+  // One-time actions: once this trustee has approved (or the quorum is already complete),
+  // the button locks and fades so it cannot be pressed again.
+  const threshold = status?.threshold ?? 3;
+  const releaseStates = ['QUORUM_ARMED', 'RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'];
+  const releaseOpenStates = ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'];
+  const releaseMine = Boolean(card && approved(card.e, card.i, 'release'));
+  const releaseMet = (status?.quorum?.release ?? 0) >= threshold || releaseStates.includes(status?.state);
+  const switchMine = Boolean(card && approved(card.e, card.i, 'switch'));
+  const switchClosed = status?.active_version === 2 || releaseOpenStates.includes(status?.state);
+  const archiveMine = Boolean(card && approved(card.e, card.i, 'archive'));
+  const archiveMet = Boolean(status?.archive_open) || (status?.quorum?.archive ?? 0) >= threshold;
 
   return (
     <NavShell
@@ -492,15 +525,25 @@ export default function TrusteePortal() {
             />
             <button
               type="button"
-              className="btn btn-primary btn-lg btn-block"
-              disabled={!card || epochMismatch || Boolean(busyAction) || Boolean(status?.tokens_ready)}
+              className={`btn btn-primary btn-lg btn-block ${releaseMine ? 'btn-done' : ''}`.trim()}
+              disabled={
+                !card || epochMismatch || Boolean(busyAction) || Boolean(status?.tokens_ready) || releaseMine || releaseMet
+              }
               onClick={handleApproveRelease}
             >
-              {status?.tokens_ready
-                ? 'Release Already Open'
-                : busyAction === 'release'
-                  ? 'Signing & Sending…'
-                  : 'Approve Release (Sign Share)'}
+              {busyAction === 'release' ? (
+                'Signing & Sending…'
+              ) : releaseMine ? (
+                <>
+                  <CheckCircle2 size={17} /> You approved the release
+                </>
+              ) : status?.tokens_ready ? (
+                'Release Already Open'
+              ) : releaseMet ? (
+                'Release quorum reached'
+              ) : (
+                'Approve Release (Sign Share)'
+              )}
             </button>
           </div>
         </GlassCard>
@@ -520,23 +563,23 @@ export default function TrusteePortal() {
             />
             <button
               type="button"
-              className="btn btn-amber btn-block"
-              disabled={
-                !card ||
-                epochMismatch ||
-                Boolean(busyAction) ||
-                status?.active_version === 2 ||
-                ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
-              }
+              className={`btn btn-amber btn-block ${switchMine ? 'btn-done' : ''}`.trim()}
+              disabled={!card || epochMismatch || Boolean(busyAction) || switchClosed || switchMine}
               onClick={handleSwitchV2}
             >
-              {status?.active_version === 2
-                ? 'v2 Already Active'
-                : ['RELEASE_OPEN', 'EXAM_CLOSED', 'AUDIT_DONE'].includes(status?.state)
-                  ? 'Switch Locked (Release Already Open)'
-                  : busyAction === 'switch'
-                    ? 'Signing Vote…'
-                    : 'Approve v2 Switch (Revoke v1)'}
+              {busyAction === 'switch' ? (
+                'Signing Vote…'
+              ) : switchMine ? (
+                <>
+                  <CheckCircle2 size={16} /> You approved the v2 switch
+                </>
+              ) : status?.active_version === 2 ? (
+                'v2 Already Active'
+              ) : releaseOpenStates.includes(status?.state) ? (
+                'Switch Locked (Release Already Open)'
+              ) : (
+                'Approve v2 Switch (Revoke v1)'
+              )}
             </button>
           </div>
         </GlassCard>
@@ -556,11 +599,21 @@ export default function TrusteePortal() {
             />
             <button
               type="button"
-              className="btn btn-violet btn-lg btn-block"
-              disabled={!card || epochMismatch || Boolean(busyAction)}
+              className={`btn btn-violet btn-lg btn-block ${archiveMine ? 'btn-done' : ''}`.trim()}
+              disabled={!card || epochMismatch || Boolean(busyAction) || archiveMine || archiveMet}
               onClick={handleApproveArchive}
             >
-              {busyAction === 'archive' ? 'Signing & Sending…' : 'Approve Archive Open (1-Tap)'}
+              {busyAction === 'archive' ? (
+                'Signing & Sending…'
+              ) : archiveMine ? (
+                <>
+                  <CheckCircle2 size={17} /> You approved opening the archive
+                </>
+              ) : archiveMet ? (
+                'Archive Already Open'
+              ) : (
+                'Approve Archive Open (1-Tap)'
+              )}
             </button>
           </div>
         </GlassCard>

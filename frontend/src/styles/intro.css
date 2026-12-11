@@ -1,0 +1,315 @@
+/* SealVault post-sign-in splash: a violet point grows, bursts into the wallpaper, the name
+   appears, then the console fades in underneath. Transform/opacity only; plays once per sign-in. */
+
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: hidden;
+  background: #020308;
+  cursor: pointer;
+  contain: strict;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.intro.is-reveal {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 850ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ---- 1. The point ---- */
+.intro-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #f3e8ff 20%, #c4b5fd 38%, #8b5cf6 56%, rgba(109, 40, 217, 0) 72%);
+  box-shadow:
+    0 0 18px 4px rgba(167, 139, 250, 0.75),
+    0 0 70px 22px rgba(124, 58, 237, 0.45),
+    0 0 140px 60px rgba(79, 70, 229, 0.22);
+  opacity: 0;
+  transform: scale(0.15);
+  will-change: transform, opacity;
+}
+
+.intro.is-grow .intro-core {
+  animation: intro-grow 1050ms cubic-bezier(0.55, 0, 0.85, 0.4) forwards;
+}
+
+@keyframes intro-grow {
+  0% { opacity: 0; transform: scale(0.15); }
+  14% { opacity: 1; transform: scale(1); }
+  40% { transform: scale(1.7); }
+  52% { transform: scale(1.55); }
+  78% { transform: scale(3.4); }
+  100% { opacity: 1; transform: scale(7); }
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-core {
+  animation: intro-pop 360ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes intro-pop {
+  0% { opacity: 1; transform: scale(7); }
+  100% { opacity: 0; transform: scale(22); }
+}
+
+/* ---- 2. The burst: wallpaper opens out of the point and keeps growing ---- */
+.intro-nebula {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 200vmax;
+  height: 200vmax;
+  margin: -100vmax 0 0 -100vmax;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 58%, transparent 74%);
+  mask-image: radial-gradient(circle closest-side, #000 58%, transparent 74%);
+  opacity: 0;
+  transform: scale(0.03);
+  will-change: transform, opacity;
+}
+
+.intro-nebula-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vw;
+  height: 100vh;
+  margin: -50vh 0 0 -50vw;
+  background-size: cover;
+  background-position: center;
+  /* edges fade fully out, so the expanding burst reads as light, never as a picture frame */
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 56%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 56%, transparent 100%);
+}
+
+/* the same wallpaper, full bleed: fades in once the burst has filled the screen, so the
+   splash hands over to the console background without a seam */
+.intro-full {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  will-change: opacity;
+}
+
+.intro-nebula-img::after,
+.intro-full::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--wallpaper-shade);
+}
+
+.intro:is(.is-title, .is-reveal) .intro-full {
+  animation: intro-full 700ms ease-out 450ms forwards;
+}
+
+@keyframes intro-full {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-nebula {
+  animation: intro-open 1500ms cubic-bezier(0.1, 0.88, 0.2, 1) forwards;
+}
+
+@keyframes intro-open {
+  0% { opacity: 0; transform: scale(0.03); }
+  7% { opacity: 1; }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.intro-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.95) 0%, rgba(221, 214, 254, 0.75) 14%, rgba(129, 140, 248, 0.3) 38%, transparent 68%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-flash {
+  animation: intro-flash 900ms ease-out forwards;
+}
+
+@keyframes intro-flash {
+  0% { opacity: 0; }
+  9% { opacity: 1; }
+  24% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+.intro-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36vmin;
+  height: 36vmin;
+  margin: -18vmin 0 0 -18vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(221, 214, 254, 0.9);
+  box-shadow:
+    0 0 36px rgba(139, 92, 246, 0.6),
+    inset 0 0 36px rgba(99, 102, 241, 0.45);
+  opacity: 0;
+  transform: scale(0.05);
+  pointer-events: none;
+}
+
+.intro-ring-2 {
+  border-color: rgba(125, 211, 252, 0.85);
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-ring {
+  animation: intro-ring 1100ms cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-ring-2 {
+  animation-delay: 110ms;
+}
+
+@keyframes intro-ring {
+  0% { opacity: 1; transform: scale(0.05); }
+  100% { opacity: 0; transform: scale(6.5); }
+}
+
+.intro-sparks {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.intro-sparks i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--s);
+  height: var(--s);
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 10px 2px rgba(196, 181, 253, 0.9);
+  opacity: 0;
+}
+
+.intro:is(.is-burst, .is-title, .is-reveal) .intro-sparks i {
+  animation: intro-spark 1000ms cubic-bezier(0.15, 0.75, 0.3, 1) forwards;
+}
+
+@keyframes intro-spark {
+  0% { opacity: 1; transform: rotate(var(--a)) translateX(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(var(--d)) scale(0.4); }
+}
+
+/* ---- 3. The name ---- */
+.intro-title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* dark halo so the name and tagline stay readable over the brightest part of the nebula */
+.intro-title::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(900px, 120vw);
+  height: min(420px, 60vh);
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse closest-side, rgba(2, 3, 8, 0.66), rgba(2, 3, 8, 0.3) 55%, transparent);
+  z-index: -1;
+}
+
+.intro-word {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(52px, 11vw, 150px);
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+  background: linear-gradient(180deg, #ffffff 10%, #ede9fe 52%, #a5b4fc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 32px rgba(139, 92, 246, 0.55)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+
+.intro-tag {
+  display: block;
+  margin-top: 20px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #f1f5f9;
+  text-shadow: 0 0 14px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.intro:is(.is-title, .is-reveal) .intro-title {
+  animation: intro-title 900ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes intro-title {
+  0% { opacity: 0; transform: scale(0.9); }
+  100% { opacity: 1; transform: none; }
+}
+
+@media (max-width: 520px) {
+  .intro-tag {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+}
+
+/* ---- The console waits underneath, then fades in as the splash clears ---- */
+html.intro-hold .astra-topbar,
+html.intro-hold .astra-main {
+  opacity: 0 !important;
+  transform: translate3d(0, 18px, 0) scale(0.992);
+}
+
+html.intro-reveal .astra-topbar,
+html.intro-reveal .astra-main {
+  transition:
+    opacity 800ms var(--ease-out) 60ms,
+    transform 1000ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-core,
+  .intro-flash,
+  .intro-ring,
+  .intro-sparks {
+    display: none;
+  }
+
+  .intro .intro-nebula,
+  .intro .intro-full,
+  .intro .intro-title {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+
+  html.intro-hold .astra-topbar,
+  html.intro-hold .astra-main {
+    transform: none;
+  }
+}

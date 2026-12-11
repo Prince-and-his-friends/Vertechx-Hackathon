@@ -25,14 +25,24 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff,woff2}'],
-        // Keep the desktop-only WebGL chunk out of the phone/center precache (CSS fallback offline).
-        globIgnores: ['**/assets/SpaceCanvas-*.js'],
+        // Keep three.js and the 3D chart chunks out of the precache: they load on demand on the
+        // console only (charts fall back to flat bars offline), so phones and centers skip ~0.6 MB.
+        globIgnores: [
+          '**/assets/three.module-*.js',
+          '**/assets/Bars3D-*.js',
+          '**/assets/Difficulty3DCanvas-*.js',
+          '**/assets/Similarity3DCanvas-*.js',
+        ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],
       },
     }),
   ],
+  build: {
+    // three.js (~540 kB) is its own lazy chunk, loaded only when a 3D chart scrolls into view.
+    chunkSizeWarningLimit: 600,
+  },
   server: {
     proxy: { '/api': 'http://localhost:8000' },
   },

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import './lib/perf.js';
 import './styles/components.css';
 import { GlassCard } from './components/GlassCard.jsx';
 import { Skeleton } from './components/Skeleton.jsx';

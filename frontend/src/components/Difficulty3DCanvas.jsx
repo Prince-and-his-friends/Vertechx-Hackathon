@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useNearViewport } from './useNearViewport.js';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -19,12 +20,12 @@ import {
   PlaneGeometry,
   Raycaster,
   Scene,
-  SphereGeometry,
+  IcosahedronGeometry,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { niceTicks } from './chartUtils.js';
+import { chartPixelRatio, niceTicks } from './chartUtils.js';
 
 const DEG = Math.PI / 180;
 const AZ0 = -28 * DEG;
@@ -71,7 +72,7 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
     tip.remove();
     return null;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(chartPixelRatio());
   renderer.setClearColor(0x000000, 0);
 
   const scene = new Scene();
@@ -197,7 +198,7 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
     // 3,000-Question Individual 3D Point Cloud rendered in a single GPU InstancedMesh
     const validPts = Array.isArray(points) ? points : [];
     if (validPts.length > 0) {
-      const sphGeo = own(new SphereGeometry(0.052, 8, 6));
+      const sphGeo = own(new IcosahedronGeometry(0.056, 0)); // 20 faces: reads as a dot at this size
       const sphMat = own(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.1 }));
       pointInst = new InstancedMesh(sphGeo, sphMat, validPts.length);
       const dummy = new Matrix4();
@@ -370,6 +371,19 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
 
   let drag = null;
   let movedDist = 0;
+  // Hover picks at most once per frame and never re-renders WebGL: the tooltip is HTML.
+  let hoverRaf = 0;
+  let hoverXY = null;
+  const scheduleHover = (x, y) => {
+    hoverXY = [x, y];
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (disposed || drag || !hoverXY) return;
+      hoveredHit = inspectHit(hoverXY[0], hoverXY[1]);
+      updateTip();
+    });
+  };
   host.dataset.drag = finePointer ? 'idle' : 'off';
 
   const onDown = (e) => {
@@ -390,11 +404,7 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
       invalidate();
       return;
     }
-    if (e.pointerType !== 'touch') {
-      hoveredHit = inspectHit(e.clientX, e.clientY);
-      updateTip();
-      invalidate();
-    }
+    if (e.pointerType !== 'touch') scheduleHover(e.clientX, e.clientY);
   };
   const onUp = (e) => {
     if (drag) {
@@ -415,6 +425,7 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
     }
   };
   const onLeave = () => {
+    hoverXY = null;
     if (!drag) {
       hoveredHit = null;
       tip.hidden = true;
@@ -482,6 +493,7 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(hoverRaf);
       ro.disconnect();
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -505,22 +517,29 @@ function createDifficultyScene(host, { grid, points, topics, mode, height, onSel
 export default function Difficulty3DCanvas(props) {
   const hostRef = useRef(null);
   const { grid, points, topics, mode, height = 300, ariaLabel, onUnsupported, onSelectQuestion } = props;
+  // Callbacks live in a ref so a parent re-render never rebuilds the WebGL scene.
+  const callbacks = useRef({ onUnsupported, onSelectQuestion });
+  useEffect(() => {
+    callbacks.current = { onUnsupported, onSelectQuestion };
+  });
+  const near = useNearViewport(hostRef);
 
   useEffect(() => {
+    if (!near) return undefined;
     const api = createDifficultyScene(hostRef.current, {
       grid,
       points,
       topics,
       mode,
       height,
-      onSelect: onSelectQuestion,
+      onSelect: (pt) => callbacks.current.onSelectQuestion?.(pt),
     });
     if (!api) {
-      onUnsupported?.();
+      callbacks.current.onUnsupported?.();
       return undefined;
     }
     return () => api.dispose();
-  }, [grid, points, topics, mode, height, onUnsupported, onSelectQuestion]);
+  }, [near, grid, points, topics, mode, height]);
 
   return <div ref={hostRef} className="chart3d" style={{ height }} role="img" aria-label={ariaLabel} />;
 }

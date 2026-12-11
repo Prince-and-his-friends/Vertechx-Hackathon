@@ -1,29 +1,5 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { chooseAmbientMode, detectWebGL2, readAmbientOverride } from './ambientMode.js';
-
-// Separate lazy chunk: three.js never ships in the /trustee or /center bundles.
-const SpaceCanvas = lazy(() => import('./SpaceCanvas.jsx'));
-
-class CanvasBoundary extends Component {
-  constructor(props) {
-    super(props);
-    this.state = { broken: false };
-  }
-
-  static getDerivedStateFromError() {
-    return { broken: true };
-  }
-
-  componentDidCatch() {
-    // Chunk failed to load (e.g. offline) or WebGL threw — fall back to the CSS stage silently.
-    this.props.onFail?.('boundary');
-  }
-
-  render() {
-    return this.state.broken ? null : this.props.children;
-  }
-}
 
 function useMedia(query, fallback = false) {
   const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : fallback);
@@ -148,64 +124,24 @@ function usePointerFx(enabled, spotRef, dotsRef) {
 }
 
 /**
- * Global ambient layer: WebGL space backdrop where allowed, otherwise nothing
- * (NavShell's CSS starfield stage is always underneath as the fallback).
+ * Global pointer effects (glow on buttons and cards, proximity reveal, magnetic buttons).
+ * The cursor spotlight and dot grid are drawn on the sign-in page only: on signed-in pages
+ * they would sit under the glass panels and force a re-blur on every mouse move.
  */
 export function AmbientLayer() {
   const { pathname } = useLocation();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
-  const wide = useMedia('(min-width: 769px)');
   const finePointer = useMedia('(hover: hover)', true);
-  const [override] = useState(() => (typeof window !== 'undefined' ? readAmbientOverride() : null));
-  const [failed, setFailed] = useState(false);
-  const [ready, setReady] = useState(false);
-
   const spotRef = useRef(null);
   const dotsRef = useRef(null);
   const fx = finePointer && !reducedMotion;
   usePointerFx(fx, spotRef, dotsRef);
+  const spotlight = fx && pathname === '/login';
 
-  const mode = chooseAmbientMode({
-    pathname,
-    width: wide ? 1024 : 375,
-    reducedMotion,
-    hasWebGL2: wide && !reducedMotion ? detectWebGL2(override !== 'force') : false,
-    failed,
-    override,
-  });
-
-  // CSS stage fades out only once the canvas has painted its first frame.
-  useEffect(() => {
-    document.documentElement.dataset.ambient = mode === 'webgl' && ready ? 'webgl' : 'css';
-  }, [mode, ready]);
-
-  useEffect(() => {
-    if (mode !== 'webgl') setReady(false);
-  }, [mode]);
-
-  const handleReady = useCallback(() => setReady(true), []);
-  const handleFail = useCallback(() => {
-    setReady(false);
-    setFailed(true);
-  }, []);
-
-  return (
+  return spotlight ? (
     <>
-      {mode === 'webgl' && (
-        <div className={`space-canvas-host ${ready ? 'ready' : ''}`.trim()} aria-hidden="true">
-          <CanvasBoundary onFail={handleFail}>
-            <Suspense fallback={null}>
-              <SpaceCanvas onReady={handleReady} onFail={handleFail} probe={override !== 'force'} />
-            </Suspense>
-          </CanvasBoundary>
-        </div>
-      )}
-      {fx && (
-        <>
-          <div ref={spotRef} className="cursor-spotlight" aria-hidden="true" />
-          <div ref={dotsRef} className="cursor-dots" aria-hidden="true" />
-        </>
-      )}
+      <div ref={spotRef} className="cursor-spotlight" aria-hidden="true" />
+      <div ref={dotsRef} className="cursor-dots" aria-hidden="true" />
     </>
-  );
+  ) : null;
 }

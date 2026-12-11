@@ -12,7 +12,6 @@ import {
   Monitor,
   QrCode,
   SearchCode,
-  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -30,6 +29,8 @@ import {
   switchToDemoMode,
 } from '../services/api.js';
 import { ScrambleText } from '../components/ScrambleText.jsx';
+import { queueIntro } from '../components/SplashIntro.jsx';
+import { warmWallpaper } from '../lib/wallpaper.js';
 import '../styles/login.css';
 
 // Only these internal destinations are honoured (no open redirect via ?next=).
@@ -196,6 +197,18 @@ export default function LoginPage() {
 
   useWarpStars(canvasRef);
 
+  // Fetch and decode the console wallpaper in the background so the post-sign-in splash
+  // can burst straight into it.
+  useEffect(() => {
+    const run = () => warmWallpaper();
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(run, { timeout: 2500 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = setTimeout(run, 1200);
+    return () => clearTimeout(id);
+  }, []);
+
   useEffect(() => {
     const sync = () => {
       setMock(isMockMode());
@@ -242,6 +255,7 @@ export default function LoginPage() {
       const res = await login(username.trim(), password);
       writeLock({ fails: 0, until: 0 });
       setPassword('');
+      queueIntro();
       navigate(destinationFor(res.role, next), { replace: true });
     } catch (err) {
       setPassword('');
@@ -325,30 +339,12 @@ export default function LoginPage() {
       </div>
       <div className="login-shade" aria-hidden="true" />
 
-      <header className="login-top">
-        <div className="login-brand">
-          <span className="astra-brand-mark">
-            <ShieldCheck size={18} />
-          </span>
-          <span className="login-brand-text">
-            <b>SealVault</b>
-            <small>VertechX 14 · ASTRA 2026</small>
-          </span>
-        </div>
-        <span className="login-secure-pill">
-          <span className="live-dot" style={{ background: 'var(--verify)' }} /> Secure channel · session-scoped
-        </span>
-      </header>
-
       <main className="login-main">
-        <p className="login-eyebrow">Introducing · leak-proof exam release</p>
+        <p className="login-eyebrow">Secure exam paper release</p>
         <h1 className="login-title">
           <ScrambleText text="SealVault" duration={1100} />
         </h1>
-        <p className="login-sub">
-          Question papers stay sealed until a 3-of-5 trustee quorum releases them.
-          <br className="hide-sm" /> Any leak is traced to a paper copy, never to a guilty person.
-        </p>
+        <p className="login-sub">Every paper stays sealed until the exam begins.</p>
 
         <div className="login-stage">
           <Link to="/trustee" className="login-side login-side-left prox" aria-label="Open Trustee Portal">
@@ -526,7 +522,6 @@ export default function LoginPage() {
         </ul>
 
         <footer className="login-footer">
-          <span>Release gate: server clock (policy gate)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button
               type="button"

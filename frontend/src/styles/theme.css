@@ -21,12 +21,15 @@
   --bg-void: var(--void);
   --bg-deep: var(--surface);
   --bg-elevated: #0f1626;
-  --glass-bg: rgba(15, 23, 42, 0.58);
+  --glass-bg: rgba(12, 18, 33, 0.66);
   --glass-bg-strong: rgba(9, 14, 26, 0.86);
   --glass-hover: rgba(22, 32, 54, 0.72);
-  --glass-blur: 16px;
+  --glass-blur: 24px;
   --glass-edge: rgba(148, 197, 255, 0.14);
   --glass-edge-hi: rgba(186, 230, 253, 0.32);
+  --wallpaper-shade:
+    radial-gradient(ellipse 90% 75% at 50% 45%, transparent 45%, rgba(2, 3, 8, 0.5) 100%),
+    linear-gradient(180deg, rgba(2, 3, 8, 0.62) 0%, rgba(2, 3, 8, 0.22) 24%, rgba(2, 3, 8, 0.22) 68%, rgba(2, 3, 8, 0.66) 100%);
 
   /* ---- Signal colours ---- */
   --ion: #38bdf8;          /* Ion Cyan (primary) */
@@ -165,7 +168,8 @@
 }
 
 /* ======================================================================
-   Cinematic stage: deep-space gradient + CSS starfield (WebGL-free fallback)
+   Signed-in stage: the SealVault wallpaper (static image, so the glass panels
+   above it never have to re-blur a moving background) + a reading shade.
    ====================================================================== */
 .astra-stage {
   position: fixed;
@@ -173,134 +177,50 @@
   z-index: -2;
   pointer-events: none;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 70% 50% at 78% -8%, rgba(56, 189, 248, 0.16), transparent 62%),
-    radial-gradient(ellipse 60% 45% at 8% 105%, rgba(45, 212, 191, 0.08), transparent 60%),
-    radial-gradient(ellipse 42% 30% at 30% 0%, rgba(245, 158, 11, 0.06), transparent 70%),
-    linear-gradient(180deg, #05070b 0%, #070b14 48%, #05070b 100%);
+  background: #03040a;
 }
 
-.astra-stars,
-.astra-stars-far {
-  position: absolute;
-  inset: -40px;
-  background-repeat: repeat;
-  will-change: transform, opacity;
-}
-
-.astra-stars {
-  background-image:
-    radial-gradient(1.4px 1.4px at 24px 36px, rgba(248, 250, 252, 0.85), transparent),
-    radial-gradient(1px 1px at 92px 114px, rgba(103, 232, 249, 0.7), transparent),
-    radial-gradient(1.3px 1.3px at 165px 48px, rgba(251, 191, 36, 0.6), transparent),
-    radial-gradient(1px 1px at 218px 168px, rgba(248, 250, 252, 0.6), transparent),
-    radial-gradient(1.1px 1.1px at 44px 190px, rgba(56, 189, 248, 0.65), transparent),
-    radial-gradient(1px 1px at 275px 95px, rgba(248, 250, 252, 0.7), transparent);
-  background-size: 310px 230px;
-  opacity: 0.6;
-  animation: astra-drift 90s linear infinite;
-}
-
-.astra-stars-far {
-  background-image:
-    radial-gradient(1px 1px at 18px 80px, rgba(203, 213, 225, 0.45), transparent),
-    radial-gradient(1px 1px at 130px 20px, rgba(56, 189, 248, 0.4), transparent),
-    radial-gradient(1px 1px at 210px 140px, rgba(248, 250, 252, 0.35), transparent),
-    radial-gradient(1px 1px at 76px 175px, rgba(251, 191, 36, 0.35), transparent);
-  background-size: 260px 210px;
-  opacity: 0.45;
-  animation: astra-twinkle 9s ease-in-out infinite alternate;
-}
-
-/* Orbital HUD grid, masked toward the top-centre */
-.astra-grid {
+.astra-wallpaper {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(148, 197, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 197, 255, 0.035) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 20%, rgba(0, 0, 0, 0.8), transparent 80%);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
-/* Planet-limb glow (static; WebGL layer adds motion on desktop) */
-.astra-limb {
+.astra-stage::after {
+  content: "";
   position: absolute;
-  left: 50%;
-  bottom: -118vh;
-  width: 190vw;
-  height: 140vh;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(5, 7, 11, 1) 96%, transparent 100%);
-  box-shadow:
-    0 -2px 0 rgba(103, 232, 249, 0.16),
-    0 -24px 80px rgba(56, 189, 248, 0.12);
-  opacity: 0.85;
+  inset: 0;
+  background: var(--wallpaper-shade);
 }
 
-html[data-ambient="webgl"] .astra-stage {
-  opacity: 0;
-  transition: opacity 1200ms var(--ease-out);
-}
-
-/* Edge vignette + film grain: fixed overlays, never intercept input */
+/* Edge vignette: fixed overlay, never intercepts input */
 .astra-vignette {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(0, 0, 0, 0.45) 100%);
 }
 
-.astra-grain {
-  position: fixed;
-  inset: -50%;
-  z-index: 70;
-  pointer-events: none;
-  opacity: 0.028;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.2 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  background-size: 180px 180px;
-  animation: grain-step 1s steps(6) infinite;
+/* Headings that sit straight on the wallpaper (outside the glass panels) keep a soft dark halo */
+.astra-main .analytics-section-header,
+.astra-main .page-header {
+  text-shadow: 0 1px 2px rgba(2, 3, 8, 0.9), 0 0 18px rgba(2, 3, 8, 0.85);
 }
 
-@keyframes grain-step {
-  0% { transform: translate3d(0, 0, 0); }
-  20% { transform: translate3d(-4%, 3%, 0); }
-  40% { transform: translate3d(3%, -5%, 0); }
-  60% { transform: translate3d(-6%, -2%, 0); }
-  80% { transform: translate3d(5%, 4%, 0); }
-  100% { transform: translate3d(0, 0, 0); }
+/* Low-power devices (or ?lite=1): solid panels instead of live blur, 1x chart canvases */
+html.perf-lite {
+  --glass-bg: rgba(9, 13, 24, 0.9);
 }
 
-/* WebGL canvas host (sits between CSS stage and UI) */
-.space-canvas-host {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 1200ms var(--ease-out);
-}
-
-.space-canvas-host.ready {
-  opacity: 1;
-}
-
-.space-canvas-host canvas {
-  display: block;
-  width: 100% !important;
-  height: 100% !important;
-}
-
-@keyframes astra-drift {
-  0% { transform: translate3d(0, 0, 0); }
-  100% { transform: translate3d(-155px, -115px, 0); }
-}
-
-@keyframes astra-twinkle {
-  0% { opacity: 0.3; }
-  100% { opacity: 0.62; }
+html.perf-lite .glass-card,
+html.perf-lite .astra-topbar,
+html.perf-lite .banner,
+html.perf-lite .login-card,
+html.perf-lite .login-side {
+  backdrop-filter: none !important;
 }
 
 /* ======================================================================
@@ -408,11 +328,8 @@ html[data-ambient="webgl"] .astra-stage {
   50% { opacity: 1; transform: scale(1.06); }
 }
 
-/* Accessibility: honour reduced motion (no grain motion, reveals, parallax, sweeps) */
+/* Accessibility: honour reduced motion (no reveals, parallax or sweeps) */
 @media (prefers-reduced-motion: reduce) {
-  .astra-stars,
-  .astra-stars-far,
-  .astra-grain,
   .animate-quorum-unlock,
   .tamper-alert-shell,
   .tamper-alert-shell::after,

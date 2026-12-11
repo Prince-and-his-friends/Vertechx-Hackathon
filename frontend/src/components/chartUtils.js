@@ -12,3 +12,10 @@ export function niceTicks(max, target = 4) {
   for (let v = step; v <= max + step * 1e-6; v += step) ticks.push(Number(v.toFixed(6)));
   return ticks;
 }
+
+/** Pixel ratio for chart canvases: sharp enough, but never the 3x of high-DPI phones. */
+export function chartPixelRatio() {
+  if (typeof window === 'undefined') return 1;
+  const lite = document.documentElement.classList.contains('perf-lite');
+  return Math.min(window.devicePixelRatio || 1, lite ? 1 : 1.5);
+}

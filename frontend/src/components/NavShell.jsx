@@ -22,6 +22,8 @@ import {
   switchToDemoMode,
 } from '../services/api.js';
 import { useEffect, useState } from 'react';
+import { SplashIntro } from './SplashIntro.jsx';
+import { wallpaperUrl } from '../lib/wallpaper.js';
 
 const NAV_ITEMS = [
   { to: '/hq', label: 'HQ Console', icon: Activity },
@@ -32,7 +34,7 @@ const NAV_ITEMS = [
 ];
 
 /**
- * Shared VertechX ASTRA navigation chrome + cosmic CSS starfield stage.
+ * Shared SealVault navigation chrome over the wallpaper stage (plus the one-time sign-in splash).
  */
 export function NavShell({ children, rightMeta }) {
   const [mockActive, setMockActive] = useState(() => isMockMode());
@@ -87,13 +89,10 @@ export function NavShell({ children, rightMeta }) {
   return (
     <div className="astra-shell">
       <div className="astra-stage" aria-hidden="true">
-        <div className="astra-stars" />
-        <div className="astra-stars-far" />
-        <div className="astra-grid" />
-        <div className="astra-limb" />
+        <div className="astra-wallpaper" style={{ backgroundImage: `url(${wallpaperUrl()})` }} />
       </div>
       <div className="astra-vignette" aria-hidden="true" />
-      <div className="astra-grain" aria-hidden="true" />
+      <SplashIntro />
 
       <header className="astra-topbar">
         <div className="astra-topbar-inner">
@@ -156,7 +155,7 @@ export function NavShell({ children, rightMeta }) {
           <span>SHAMIR <b>3-OF-5</b></span>
           <span>ED25519 SIGNED</span>
           <span>MERKLE <b>1,024</b> LEAVES</span>
-          <span className="tick-amber">RELEASE GATE: SERVER CLOCK</span>
+          <span className="tick-amber tick-plain">Release gate: server clock (policy gate)</span>
         </div>
       </header>
 

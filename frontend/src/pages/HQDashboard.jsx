@@ -91,10 +91,13 @@ export default function HQDashboard() {
 
   const isAdmin = authSession.role === 'admin' && Boolean(authSession.token);
 
-  const loadStaticData = useCallback(async () => {
+  const loadStaticData = useCallback(async ({ force = false } = {}) => {
     try {
+      // The status call is tiny; it tells us which epoch's analytics to show, so the large
+      // analytics payload is downloaded once per epoch instead of after every action.
+      const live = await getStatus().catch(() => null);
       const [dashData, anchorData] = await Promise.all([
-        getAnalyticsDashboard().catch(() => null),
+        getAnalyticsDashboard({ epoch: live?.epoch ?? null, force }).catch(() => null),
         getAnchor().catch(() => null),
       ]);
       if (dashData) {
@@ -359,7 +362,7 @@ export default function HQDashboard() {
         if (prog.status === 'COMPLETE' || prog.status === 'UNAVAILABLE') break;
         await new Promise((r) => setTimeout(r, 150));
       }
-      await loadStaticData();
+      await loadStaticData({ force: true });
     } catch (err) {
       setError(err);
     } finally {

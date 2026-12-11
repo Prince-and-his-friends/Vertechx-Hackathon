@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { BarsFlat } from './Chart3D.jsx';
 
 const Difficulty3DCanvas = lazy(() =>
@@ -30,6 +30,7 @@ export function DifficultyFlat({ grid, height = 300, ariaLabel }) {
 /** Genuine interactive Three.js 3D distribution & 3,000-question scatter explorer. */
 export function Difficulty3D({ mode = 'columns', onSelectQuestion, height = 300, ...props }) {
   const [failed, setFailed] = useState(false);
+  const handleUnsupported = useCallback(() => setFailed(true), []);
   const flat = failed || !canTryWebGL();
 
   const legend = [
@@ -50,7 +51,7 @@ export function Difficulty3D({ mode = 'columns', onSelectQuestion, height = 300,
             mode={mode}
             height={height}
             onSelectQuestion={onSelectQuestion}
-            onUnsupported={() => setFailed(true)}
+            onUnsupported={handleUnsupported}
           />
         </Suspense>
       )}

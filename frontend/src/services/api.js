@@ -815,7 +815,35 @@ export async function getFairness() {
   );
 }
 
-export async function getAnalyticsDashboard() {
+// The four analytics models are computed once per epoch on the server (or shipped precomputed
+// for the demo). Keep one copy per epoch here so actions on the console never re-download them.
+const _analyticsByEpoch = new Map();
+
+function analyticsKey(epoch) {
+  return `${isMockMode() ? 'demo' : getBackendUrl() || 'origin'}|${epoch}`;
+}
+
+function analyticsReady(res) {
+  return Boolean(res) && res.difficulty?.available !== false && res.similarity?.available !== false;
+}
+
+/**
+ * @param {{ epoch?: number|null, force?: boolean }} [opts] pass the active epoch to reuse
+ *   the copy already loaded for it; force skips the cache (after "Recompute").
+ */
+export async function getAnalyticsDashboard({ epoch = null, force = false } = {}) {
+  if (!force && epoch != null && _analyticsByEpoch.has(analyticsKey(epoch))) {
+    return _analyticsByEpoch.get(analyticsKey(epoch));
+  }
+  const res = await fetchAnalyticsDashboard();
+  if (analyticsReady(res) && res.epoch != null) {
+    _analyticsByEpoch.clear(); // only the active epoch is ever shown
+    _analyticsByEpoch.set(analyticsKey(res.epoch), res);
+  }
+  return res;
+}
+
+async function fetchAnalyticsDashboard() {
   return withOfflineFallback(
     () => apiFetch('/api/analytics/dashboard'),
     async () => {

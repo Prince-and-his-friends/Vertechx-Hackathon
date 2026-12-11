@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { BarsFlat } from './Chart3D.jsx';
 
 const Similarity3DCanvas = lazy(() =>
@@ -40,6 +40,7 @@ export function Similarity3D({
   ariaLabel,
 }) {
   const [failed, setFailed] = useState(false);
+  const handleUnsupported = useCallback(() => setFailed(true), []);
   const flat = failed || !canTryWebGL();
 
   const legend = [
@@ -65,7 +66,7 @@ export function Similarity3D({
             viewMode={viewMode}
             height={height}
             onSelectPair={onSelectPair}
-            onUnsupported={() => setFailed(true)}
+            onUnsupported={handleUnsupported}
             ariaLabel={ariaLabel}
           />
         </Suspense>
