@@ -131,6 +131,36 @@ CREATE TABLE IF NOT EXISTS forensic_results (
     ts INTEGER NOT NULL,
     json TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS question_stats (
+    epoch INTEGER NOT NULL,
+    q_id INTEGER NOT NULL,
+    setter INTEGER NOT NULL,
+    grp TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    teacher_rating INTEGER NOT NULL,
+    d_setter REAL NOT NULL,
+    d_system REAL NOT NULL,
+    calibrated_score REAL NOT NULL,
+    PRIMARY KEY (epoch, q_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_qstats_epoch_setter ON question_stats (epoch, setter);
+
+CREATE TABLE IF NOT EXISTS paper_qids (
+    epoch INTEGER NOT NULL,
+    paper_idx INTEGER NOT NULL,
+    center INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    q_id INTEGER NOT NULL,
+    setter INTEGER NOT NULL,
+    PRIMARY KEY (epoch, center, version, q_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pqids_epoch_cv ON paper_qids (epoch, center, version);
+CREATE INDEX IF NOT EXISTS idx_pqids_epoch_qid ON paper_qids (epoch, q_id);
+CREATE INDEX IF NOT EXISTS idx_pqids_epoch_setter ON paper_qids (epoch, setter);
 """
 
 
@@ -168,7 +198,7 @@ def _configure_conn(conn: sqlite3.Connection) -> sqlite3.Connection:
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
     row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_stats'"
     ).fetchone()
     if row is None:
         conn.executescript(SCHEMA_SQL)
@@ -195,7 +225,7 @@ def get_conn() -> sqlite3.Connection:
     conn = _configure_conn(sqlite3.connect(str(path), check_same_thread=False))
     try:
         row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_stats'"
         ).fetchone()
     except sqlite3.DatabaseError:
         conn.close()

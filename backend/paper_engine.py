@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import hmac
 import itertools
@@ -182,6 +183,11 @@ def _generate_version_papers(
         S[p_idx] = sum(p_vecs[qid] for qid in paper_qids[p_idx])
 
     # Index positions per paper by (topic, bucket) for O(1) swap lookup
+    setter_total: Counter[int] = Counter()
+    for p_idx in range(500):
+        for s_id, cnt in setter_counts[p_idx].items():
+            setter_total[s_id] += cnt
+
     paper_tb_indices: list[dict[tuple[str, str], list[int]]] = []
     for p_idx in range(500):
         tb_map: dict[tuple[str, str], list[int]] = {}
@@ -315,8 +321,9 @@ def _generate_version_papers(
                         if qid_in in paper_sets[p_target]:
                             continue
                         s_in = bank_by_id[qid_in]["setter"]
-                        if s_in != s_out and setter_counts[p_target][s_in] >= 6:
-                            continue
+                        if s_in != s_out:
+                            if setter_counts[p_target][s_in] >= 6 or setter_total[s_out] <= 1:
+                                continue
                         delta = p_vecs[qid_in] - p_vecs[qid_out]
                         new_err = float(np.sum((S[p_target] + delta - mean_vec) ** 2))
                         gain = cur_err - new_err
@@ -332,8 +339,12 @@ def _generate_version_papers(
                 paper_qids[p_target][pos] = qid_in
                 paper_sets[p_target].remove(qid_out)
                 paper_sets[p_target].add(qid_in)
-                setter_counts[p_target][bank_by_id[qid_out]["setter"]] -= 1
-                setter_counts[p_target][bank_by_id[qid_in]["setter"]] += 1
+                s_out_swap = bank_by_id[qid_out]["setter"]
+                s_in_swap = bank_by_id[qid_in]["setter"]
+                setter_counts[p_target][s_out_swap] -= 1
+                setter_counts[p_target][s_in_swap] += 1
+                setter_total[s_out_swap] -= 1
+                setter_total[s_in_swap] += 1
                 seen_sets.add(frozenset(paper_sets[p_target]))
                 S[p_target] += delta
                 swaps_per_paper[p_target] += 1
@@ -365,8 +376,34 @@ def validate_all(
     epoch: int,
     watermark_key: bytes | str,
 ) -> dict[str, Any]:
-    """Independently verify every hard constraint across all 1,000 papers and build report metrics."""
+    """Independently verify every hard constraint across all 3,000 questions and 1,000 papers."""
+    if len(bank) != 3000:
+        raise ConstraintError(f"Expected 3000 bank questions, got {len(bank)}", {"count": len(bank)})
+
     bank_by_id = {q["id"]: q for q in bank}
+    if len(bank_by_id) != 3000:
+        raise ConstraintError("Duplicate question IDs found in bank", {"unique_ids": len(bank_by_id)})
+
+    bank_setter_counts: Counter[int] = Counter()
+    valid_topics = set(seeder.TOPICS)
+    for q in bank:
+        s_id = int(q["setter"])
+        if not (1 <= s_id <= 40):
+            raise ConstraintError(f"Invalid setter ID {s_id} on q_id={q['id']}", {"q_id": q["id"], "setter": s_id})
+        if q.get("topic") not in valid_topics or q.get("bucket") not in ("easy", "medium", "hard"):
+            raise ConstraintError(f"Invalid topic/bucket metadata on q_id={q['id']}", {"q_id": q["id"]})
+        opts = q.get("options") or []
+        c_idx = int(q.get("correct_idx", -1))
+        if len(opts) != 4 or not (0 <= c_idx < 4):
+            raise ConstraintError(f"Invalid options or answer key on q_id={q['id']}", {"q_id": q["id"]})
+        bank_setter_counts[s_id] += 1
+
+    if len(bank_setter_counts) != 40 or any(bank_setter_counts[s] != 75 for s in range(1, 41)):
+        raise ConstraintError(
+            "Expected 40 setters with 75 questions each",
+            {"setter_counts": dict(bank_setter_counts)},
+        )
+
     p_vecs = {q["id"]: _irt_vec(q["difficulty"]) for q in bank}
 
     if len(papers) != 1000:
@@ -375,8 +412,13 @@ def validate_all(
     max_setter_seen = 0
     groups_disjoint = True
     unique_sets = True
+    total_assignments = 0
+    papers_passing = 0
+    papers_failing = 0
     version_scores: dict[str, list[np.ndarray]] = {"1": [], "2": []}
     setter_max_by_ver: dict[str, Counter[int]] = {"1": Counter(), "2": Counter()}
+    setter_total_by_ver: dict[str, Counter[int]] = {"1": Counter(), "2": Counter()}
+    setter_papers_by_ver: dict[str, Counter[int]] = {"1": Counter(), "2": Counter()}
 
     for v in (1, 2):
         expected_group = "A" if v == 1 else "B"
@@ -425,6 +467,8 @@ def validate_all(
                 s_counts[q["setter"]] += 1
                 score_vec += p_vecs[qid]
 
+            total_assignments += len(items)
+
             for topic in seeder.TOPICS:
                 if (
                     tb_counts[(topic, "easy")] != 3
@@ -446,11 +490,18 @@ def validate_all(
                 max_setter_seen = paper_max_s
 
             for setter_id, cnt in s_counts.items():
+                setter_total_by_ver[str(v)][setter_id] += cnt
+                setter_papers_by_ver[str(v)][setter_id] += 1
                 if cnt > setter_max_by_ver[str(v)][setter_id]:
                     setter_max_by_ver[str(v)][setter_id] = cnt
 
+            papers_passing += 1
             version_scores[str(v)].append(score_vec)
 
+    if total_assignments != 90000:
+        raise ConstraintError(f"Expected 90000 question assignments, got {total_assignments}", {"total": total_assignments})
+
+    all_spreads: list[float] = []
     theta_summary: dict[str, dict[str, dict[str, float]]] = {}
     for v_str in ("1", "2"):
         mat = np.vstack(version_scores[v_str])
@@ -458,22 +509,114 @@ def validate_all(
         for col, t_val in enumerate(THETAS):
             t_min = float(mat[:, col].min())
             t_max = float(mat[:, col].max())
+            t_mean = float(mat[:, col].mean())
             spread = t_max - t_min
             if spread > 0.5:
                 raise ConstraintError(
                     f"IRT spread > 0.5 on v{v_str} theta={t_val}: {spread:.4f}",
                     {"version": v_str, "theta": t_val, "spread": spread},
                 )
+            all_spreads.append(spread)
             t_dict[str(int(t_val))] = {
                 "min": round(t_min, 4),
                 "max": round(t_max, 4),
+                "mean": round(t_mean, 4),
                 "spread": round(spread, 4),
             }
         theta_summary[v_str] = t_dict
 
+    setter_all: list[dict[str, Any]] = []
+    missing_setters: list[int] = []
+    for s in range(1, 41):
+        v1_tot = int(setter_total_by_ver["1"].get(s, 0))
+        v2_tot = int(setter_total_by_ver["2"].get(s, 0))
+        tot = v1_tot + v2_tot
+        v1_p = int(setter_papers_by_ver["1"].get(s, 0))
+        v2_p = int(setter_papers_by_ver["2"].get(s, 0))
+        p_in = v1_p + v2_p
+        v1_mx = int(setter_max_by_ver["1"].get(s, 0))
+        v2_mx = int(setter_max_by_ver["2"].get(s, 0))
+        mx = max(v1_mx, v2_mx)
+        if tot == 0:
+            missing_setters.append(s)
+        status = "OVER_CAP" if mx > 6 else ("ZERO" if tot == 0 else "OK")
+        setter_all.append(
+            {
+                "setter": s,
+                "group": "A" if s <= 20 else "B",
+                "bank_questions": int(bank_setter_counts.get(s, 0)),
+                "v1_contributions": v1_tot,
+                "v2_contributions": v2_tot,
+                "total_contributions": tot,
+                "v1_papers": v1_p,
+                "v2_papers": v2_p,
+                "papers_represented_in": p_in,
+                "v1_max_in_paper": v1_mx,
+                "v2_max_in_paper": v2_mx,
+                "max_in_any_paper": mx,
+                "status": status,
+            }
+        )
+
+    if missing_setters:
+        raise ConstraintError(
+            f"Setter(s) disappeared from paper collection: {missing_setters}",
+            {"missing_setters": missing_setters},
+        )
+
     setter_exposure = {
-        "1": [{"setter": s, "max_in_any_paper": setter_max_by_ver["1"].get(s, 0)} for s in range(1, 21)],
-        "2": [{"setter": s, "max_in_any_paper": setter_max_by_ver["2"].get(s, 0)} for s in range(21, 41)],
+        "1": [
+            {
+                "setter": item["setter"],
+                "max_in_any_paper": item["v1_max_in_paper"],
+                "total_contributions": item["v1_contributions"],
+                "papers_represented_in": item["v1_papers"],
+                "bank_questions": item["bank_questions"],
+            }
+            for item in setter_all
+            if item["setter"] <= 20
+        ],
+        "2": [
+            {
+                "setter": item["setter"],
+                "max_in_any_paper": item["v2_max_in_paper"],
+                "total_contributions": item["v2_contributions"],
+                "papers_represented_in": item["v2_papers"],
+                "bank_questions": item["bank_questions"],
+            }
+            for item in setter_all
+            if item["setter"] >= 21
+        ],
+        "all": setter_all,
+    }
+
+    calculated_at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    validation = {
+        "papers_validated": 1000,
+        "papers_passing": papers_passing,
+        "papers_failing": papers_failing,
+        "bank_questions_validated": len(bank),
+        "total_assignments": total_assignments,
+        "contributing_setters": 40 - len(missing_setters),
+        "missing_setters": missing_setters,
+        "max_observed_spread": round(max(all_spreads), 4),
+        "avg_observed_spread": round(sum(all_spreads) / len(all_spreads), 4),
+        "target_spread": 0.5,
+        "dataset_version": epoch,
+        "calculated_at": calculated_at,
+        "empirical_student_data": False,
+    }
+
+    setter_summary = {
+        "total_setters": 40,
+        "contributing_setters": 40 - len(missing_setters),
+        "bank_questions_total": len(bank),
+        "total_assignments": total_assignments,
+        "target_per_setter": 2250.0,
+        "min_contributions": min(item["total_contributions"] for item in setter_all),
+        "max_contributions": max(item["total_contributions"] for item in setter_all),
+        "zero_contribution_setters": missing_setters,
+        "max_in_any_paper": max_setter_seen,
     }
 
     return {
@@ -482,6 +625,9 @@ def validate_all(
         "unique_sets": unique_sets,
         "groups_disjoint": groups_disjoint,
         "setter_exposure": setter_exposure,
+        "setter_summary": setter_summary,
+        "validation": validation,
+        "calculated_at": calculated_at,
     }
 
 
@@ -517,6 +663,9 @@ def irt_sensitivity(
     return {
         "worst": {k: round(v, 4) for k, v in worst.items()},
         "runs": runs,
+        "mode": "MONTE_CARLO_SIMULATION",
+        "empirical": False,
+        "perturbation": "Uniform(-0.5, +0.5) difficulty noise",
     }
 
 
@@ -581,7 +730,10 @@ def generate_papers(
             "groups_disjoint": val["groups_disjoint"],
         },
         "setter_exposure": val["setter_exposure"],
+        "setter_summary": val["setter_summary"],
+        "validation": val["validation"],
         "sensitivity": sensitivity,
+        "calculated_at": val["calculated_at"],
     }
     return papers, fairness_report
 

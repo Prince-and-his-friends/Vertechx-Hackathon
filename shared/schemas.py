@@ -210,16 +210,19 @@ class Constraints(BaseModel):
 
 
 class SetterExposure(BaseModel):
+    model_config = {"extra": "allow"}
     setter: int
     max_in_any_paper: int
 
 
 class Sensitivity(BaseModel):
+    model_config = {"extra": "allow"}
     worst: dict[str, float]  # keys "-1", "0", "1"
     runs: int = 20
 
 
 class FairnessResponse(BaseModel):
+    model_config = {"extra": "allow"}
     epoch: int
     versions: dict[str, VersionFairness]  # keys "1", "2"
     constraints: Constraints

@@ -1,55 +1,80 @@
-/* GHOST PAPER design tokens and base styles.
-   One accent (sky), status colours only where they carry meaning, solid surfaces,
-   Public Sans for UI text and JetBrains Mono only for hashes, codes and keys. */
+/* GHOST PAPER — "Deep-Space Teal & Solar Amber" design tokens + cinematic CSS stage.
+   Every component reads these tokens; change the look here, not in components. */
 @import "tailwindcss";
 @import "./fonts.css";
 
+@theme {
+  --color-space-950: #05070b;
+  --color-space-900: #0b101b;
+  --color-star: #67e8f9;
+  --color-star-2: #38bdf8;
+  --color-nebula: #2dd4bf;
+  --color-verify: #10b981;
+  --color-alert: #f43f5e;
+  --color-astra-amber: #f59e0b;
+}
+
 :root {
-  /* surfaces */
-  --bg: #07090c;
-  --surface: #0e1217;
-  --surface-2: #141a21;
-  --surface-3: #1b222b;
-  --field: #0a0d11;
-  --border: #212833;
-  --border-strong: #2e3744;
+  /* ---- Void & surfaces ---- */
+  --void: #05070b;
+  --surface: #0b101b;
+  --bg-void: var(--void);
+  --bg-deep: var(--surface);
+  --bg-elevated: #0f1626;
+  --glass-bg: rgba(15, 23, 42, 0.58);
+  --glass-bg-strong: rgba(9, 14, 26, 0.86);
+  --glass-hover: rgba(22, 32, 54, 0.72);
+  --glass-blur: 16px;
+  --glass-edge: rgba(148, 197, 255, 0.14);
+  --glass-edge-hi: rgba(186, 230, 253, 0.32);
 
-  /* text (all pass WCAG AA on --surface) */
-  --text-primary: #e8edf3;
-  --text-secondary: #aab4c1;
-  --text-muted: #8a95a3;
+  /* ---- Signal colours ---- */
+  --ion: #38bdf8;          /* Ion Cyan (primary) */
+  --ion-2: #67e8f9;        /* Ion Cyan bright */
+  --solar: #f59e0b;        /* Solar Amber (priority / telemetry highlight) */
+  --solar-2: #fbbf24;
+  --redshift: #f43f5e;     /* critical alerts ONLY */
+  --verify: #10b981;       /* verified / integrity OK */
+  --teal: #2dd4bf;         /* tertiary series (replaces violet) */
 
-  /* accent + status */
-  --accent: #38bdf8;
-  --accent-hover: #6dd0fb;
-  --accent-ink: #04131d;
-  --accent-soft: rgba(56, 189, 248, 0.12);
-  --green: #34c77b;
-  --green-soft: rgba(52, 199, 123, 0.12);
-  --amber: #f2a93b;
-  --amber-soft: rgba(242, 169, 59, 0.12);
-  --red: #f0555b;
-  --red-soft: rgba(240, 85, 91, 0.12);
-  --indigo: #8f9cff;
-  --indigo-soft: rgba(143, 156, 255, 0.12);
+  /* Legacy aliases kept so every page (incl. CenterPWA) re-skins through tokens */
+  --cyan: var(--ion-2);
+  --sky: var(--ion);
+  --violet: var(--teal);
+  --amber: var(--solar);
+  --amber-bright: var(--solar-2);
+  --green: var(--verify);
+  --red: var(--redshift);
 
-  /* tinted borders for status surfaces */
-  --border-red: rgba(240, 85, 91, 0.5);
-  --border-green: rgba(52, 199, 123, 0.45);
-  --border-amber: rgba(242, 169, 59, 0.45);
-  --border-violet: rgba(143, 156, 255, 0.45);
+  /* ---- Borders ---- */
+  --border-subtle: var(--glass-edge);
+  --border-strong: rgba(103, 232, 249, 0.46);
+  --border-violet: rgba(45, 212, 191, 0.4);
+  --border-red: rgba(244, 63, 94, 0.6);
+  --border-green: rgba(16, 185, 129, 0.5);
+  --border-amber: rgba(245, 158, 11, 0.5);
 
-  /* type */
-  --font-sans: "Public Sans Variable", "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* ---- Text (AA on --void / --glass, checked for projector wash-out) ---- */
+  --text-primary: #f8fafc;
+  --text-secondary: #b4c0d3;
+  --text-muted: #8594aa;
+
+  /* ---- Type ---- */
+  --font-display: "Space Grotesk Variable", "Space Grotesk", "Inter Variable", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --tracking-display: -0.03em;
+  --tracking-label: 0.14em;
 
-  /* shape + motion */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  /* ---- Radii & motion ---- */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-fast: 120ms;
-  --dur-med: 200ms;
+  --ease-snappy: var(--ease-out);
+  --dur-fast: 160ms;
+  --dur-med: 240ms;
+  --dur-slow: 420ms;
 }
 
 @layer base {
@@ -64,56 +89,59 @@
     margin: 0;
     padding: 0;
     min-height: 100%;
-    background: var(--bg);
+    background-color: var(--void);
     color: var(--text-primary);
     font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 15px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
     color-scheme: dark;
-    overflow-x: clip;
+  }
+
+  @media (min-width: 1440px) {
+    html,
+    body {
+      font-size: 16px;
+    }
   }
 
   ::selection {
-    background: rgba(56, 189, 248, 0.3);
+    background: rgba(56, 189, 248, 0.32);
     color: #fff;
   }
 
   #root {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-inline: none;
+    text-align: left;
     min-height: 100svh;
     display: flex;
     flex-direction: column;
+    position: relative;
+    isolation: isolate;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
+  h1, h2, h3, h4 {
     margin: 0;
+    font-family: var(--font-display);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: var(--tracking-display);
     color: var(--text-primary);
-    text-wrap: balance;
   }
 
   p {
     margin: 0;
   }
 
-  a {
-    color: var(--accent);
-    text-decoration: none;
-  }
-
-  a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
   code {
     font-family: var(--font-mono);
-    font-size: 0.9em;
+    font-size: 0.92em;
   }
 
   button,
@@ -123,86 +151,242 @@
     font-family: inherit;
     color: inherit;
   }
-
-  :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
 }
 
 .font-mono {
   font-family: var(--font-mono);
-  font-size: 0.93em;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "zero" 1;
 }
 
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-.visually-hidden {
-  position: absolute !important;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-display);
 }
 
 /* ======================================================================
-   Motion: page entry, loading, alerts. Transform and opacity only.
+   Cinematic stage: deep-space gradient + CSS starfield (WebGL-free fallback)
    ====================================================================== */
-@keyframes hud-enter {
-  from { opacity: 0; transform: translate3d(0, 4px, 0); }
-  to { opacity: 1; transform: none; }
+.astra-stage {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 50% at 78% -8%, rgba(56, 189, 248, 0.16), transparent 62%),
+    radial-gradient(ellipse 60% 45% at 8% 105%, rgba(45, 212, 191, 0.08), transparent 60%),
+    radial-gradient(ellipse 42% 30% at 30% 0%, rgba(245, 158, 11, 0.06), transparent 70%),
+    linear-gradient(180deg, #05070b 0%, #070b14 48%, #05070b 100%);
 }
 
-.hud-enter {
-  animation: hud-enter 200ms var(--ease-out) backwards;
+.astra-stars,
+.astra-stars-far {
+  position: absolute;
+  inset: -40px;
+  background-repeat: repeat;
+  will-change: transform, opacity;
 }
 
+.astra-stars {
+  background-image:
+    radial-gradient(1.4px 1.4px at 24px 36px, rgba(248, 250, 252, 0.85), transparent),
+    radial-gradient(1px 1px at 92px 114px, rgba(103, 232, 249, 0.7), transparent),
+    radial-gradient(1.3px 1.3px at 165px 48px, rgba(251, 191, 36, 0.6), transparent),
+    radial-gradient(1px 1px at 218px 168px, rgba(248, 250, 252, 0.6), transparent),
+    radial-gradient(1.1px 1.1px at 44px 190px, rgba(56, 189, 248, 0.65), transparent),
+    radial-gradient(1px 1px at 275px 95px, rgba(248, 250, 252, 0.7), transparent);
+  background-size: 310px 230px;
+  opacity: 0.6;
+  animation: astra-drift 90s linear infinite;
+}
+
+.astra-stars-far {
+  background-image:
+    radial-gradient(1px 1px at 18px 80px, rgba(203, 213, 225, 0.45), transparent),
+    radial-gradient(1px 1px at 130px 20px, rgba(56, 189, 248, 0.4), transparent),
+    radial-gradient(1px 1px at 210px 140px, rgba(248, 250, 252, 0.35), transparent),
+    radial-gradient(1px 1px at 76px 175px, rgba(251, 191, 36, 0.35), transparent);
+  background-size: 260px 210px;
+  opacity: 0.45;
+  animation: astra-twinkle 9s ease-in-out infinite alternate;
+}
+
+/* Orbital HUD grid, masked toward the top-centre */
+.astra-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(148, 197, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 197, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 20%, rgba(0, 0, 0, 0.8), transparent 80%);
+}
+
+/* Planet-limb glow (static; WebGL layer adds motion on desktop) */
+.astra-limb {
+  position: absolute;
+  left: 50%;
+  bottom: -118vh;
+  width: 190vw;
+  height: 140vh;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(5, 7, 11, 1) 96%, transparent 100%);
+  box-shadow:
+    0 -2px 0 rgba(103, 232, 249, 0.16),
+    0 -24px 80px rgba(56, 189, 248, 0.12);
+  opacity: 0.85;
+}
+
+html[data-ambient="webgl"] .astra-stage {
+  opacity: 0;
+  transition: opacity 1200ms var(--ease-out);
+}
+
+/* Edge vignette + film grain: fixed overlays, never intercept input */
+.astra-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.astra-grain {
+  position: fixed;
+  inset: -50%;
+  z-index: 70;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.2 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  background-size: 180px 180px;
+  animation: grain-step 1s steps(6) infinite;
+}
+
+@keyframes grain-step {
+  0% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4%, 3%, 0); }
+  40% { transform: translate3d(3%, -5%, 0); }
+  60% { transform: translate3d(-6%, -2%, 0); }
+  80% { transform: translate3d(5%, 4%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+/* WebGL canvas host (sits between CSS stage and UI) */
+.space-canvas-host {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1200ms var(--ease-out);
+}
+
+.space-canvas-host.ready {
+  opacity: 1;
+}
+
+.space-canvas-host canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+@keyframes astra-drift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-155px, -115px, 0); }
+}
+
+@keyframes astra-twinkle {
+  0% { opacity: 0.3; }
+  100% { opacity: 0.62; }
+}
+
+/* ======================================================================
+   Keyframes (transform & opacity only)
+   ====================================================================== */
 @keyframes quorum-unlock {
-  0% { transform: scale(0.98); }
-  50% { transform: scale(1.01); }
-  100% { transform: scale(1); }
+  0% { transform: scale(0.96); opacity: 0.7; }
+  50% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 .animate-quorum-unlock {
-  animation: quorum-unlock 360ms var(--ease-out);
+  animation: quorum-unlock 520ms var(--ease-out) forwards;
 }
 
-@keyframes tamper-enter {
-  from { opacity: 0; transform: translate3d(0, -4px, 0); }
-  to { opacity: 1; transform: none; }
+@keyframes tamper-shockwave {
+  0% { transform: scale(0.94); opacity: 0.95; }
+  70% { transform: scale(1.04); opacity: 0.28; }
+  100% { transform: scale(1.08); opacity: 0; }
+}
+
+@keyframes tamper-card-enter {
+  0% { transform: translate3d(0, -6px, 0) scale(0.985); opacity: 0; }
+  100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
 }
 
 .tamper-alert-shell {
-  animation: tamper-enter 220ms var(--ease-out) backwards;
-  box-shadow: inset 3px 0 0 var(--red);
+  position: relative;
+  animation: tamper-card-enter 280ms var(--ease-out) both;
+}
+
+.tamper-alert-shell::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid rgba(244, 63, 94, 0.8);
+  pointer-events: none;
+  animation: tamper-shockwave 1.15s var(--ease-out) 2;
+}
+
+@keyframes hud-enter {
+  0% { transform: translate3d(0, 10px, 0); opacity: 0; }
+  100% { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+.hud-enter {
+  animation: hud-enter var(--dur-slow) var(--ease-out) backwards;
+}
+
+/* Staggered reveal for the first 8 direct children of a stack */
+.reveal-stagger > * {
+  animation: hud-enter var(--dur-slow) var(--ease-out) backwards;
+}
+.reveal-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.reveal-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.reveal-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.reveal-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.reveal-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.reveal-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.reveal-stagger > *:nth-child(7) { animation-delay: 240ms; }
+.reveal-stagger > *:nth-child(n + 8) { animation-delay: 280ms; }
+
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.55; }
 }
 
 .live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
   display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
+  animation: pulse-dot 2s ease-in-out infinite;
 }
 
 @keyframes skeleton-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
+  0% { opacity: 0.42; }
+  50% { opacity: 0.78; }
+  100% { opacity: 0.42; }
 }
 
 .skeleton-bar {
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s linear infinite;
+  background: linear-gradient(90deg, rgba(22, 32, 54, 0.7), rgba(51, 65, 85, 0.75), rgba(22, 32, 54, 0.7));
+  border-radius: 6px;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
 }
 
 @keyframes spin {
@@ -213,13 +397,36 @@
   animation: spin 0.9s linear infinite;
 }
 
+@keyframes sheen-sweep {
+  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes ring-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+/* Accessibility: honour reduced motion (no grain motion, reveals, parallax, sweeps) */
 @media (prefers-reduced-motion: reduce) {
+  .astra-stars,
+  .astra-stars-far,
+  .astra-grain,
+  .animate-quorum-unlock,
+  .tamper-alert-shell,
+  .tamper-alert-shell::after,
+  .hud-enter,
+  .reveal-stagger > *,
+  .live-dot,
+  .skeleton-bar,
+  .spin {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
-    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

@@ -1,9 +1,12 @@
-import { signedFetch } from '../lib/signedFetch.js';
+import { getConfiguredBackendUrl, signedFetch } from '../lib/signedFetch.js';
 
 const TOKEN_KEY = 'ghost_auth_token';
 const ROLE_KEY = 'ghost_auth_role';
 const EXPIRES_KEY = 'ghost_auth_expires';
 const MOCK_PREF_KEY = 'ghost_use_mocks';
+const MOCK_SOURCE_KEY = 'sealvault_demo_reason';
+const FALLBACK_MSG_KEY = 'sealvault_fallback_notice';
+const BACKEND_URL_KEY = 'sealvault_backend_url';
 
 export class ApiError extends Error {
   constructor(code, message, extra = {}, status = 0) {
@@ -31,6 +34,53 @@ function getStorage() {
   return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
 }
 
+function getLocalStorageSafe() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function emitBackendModeChange() {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('ghost:backend-mode'));
+  } catch {
+    // non-browser (tests)
+  }
+}
+
+export function getBackendUrl() {
+  return getLocalStorageSafe()?.getItem(BACKEND_URL_KEY)?.trim() || getConfiguredBackendUrl();
+}
+
+export function setBackendUrl(rawUrl) {
+  const cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (cleaned) {
+    let parsed;
+    try {
+      parsed = new URL(cleaned);
+    } catch {
+      throw new ApiError('INVALID_BACKEND_URL', 'Please enter a valid public HTTPS tunnel URL.', {}, 400);
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new ApiError(
+        'INVALID_BACKEND_URL',
+        'Live tunnel URL must start with https:// and contain no query string or credentials.',
+        {},
+        400,
+      );
+    }
+  }
+  const ls = getLocalStorageSafe();
+  if (ls) {
+    if (cleaned) ls.setItem(BACKEND_URL_KEY, cleaned);
+    else ls.removeItem(BACKEND_URL_KEY);
+  }
+  emitBackendModeChange();
+  return cleaned;
+}
+
 export function isMockMode() {
   const storage = getStorage();
   const pref = storage?.getItem(MOCK_PREF_KEY);
@@ -39,10 +89,66 @@ export function isMockMode() {
   return typeof import.meta !== 'undefined' && import.meta.env?.VITE_USE_MOCKS === '1';
 }
 
-export function setMockModePreference(enabled) {
+export function hasExplicitModePreference() {
+  const pref = getStorage()?.getItem(MOCK_PREF_KEY);
+  return pref === '1' || pref === '0';
+}
+
+export function getDemoReason() {
+  return getStorage()?.getItem(MOCK_SOURCE_KEY) || '';
+}
+
+export function getFallbackNotice() {
+  return getStorage()?.getItem(FALLBACK_MSG_KEY) || '';
+}
+
+export function clearFallbackNotice() {
+  getStorage()?.removeItem(FALLBACK_MSG_KEY);
+  emitBackendModeChange();
+}
+
+export function setMockModePreference(enabled, reason = 'manual') {
   const storage = getStorage();
   if (!storage) return;
   storage.setItem(MOCK_PREF_KEY, enabled ? '1' : '0');
+  if (enabled) {
+    storage.setItem(MOCK_SOURCE_KEY, reason);
+  } else {
+    storage.removeItem(MOCK_SOURCE_KEY);
+    storage.removeItem(FALLBACK_MSG_KEY);
+  }
+  emitBackendModeChange();
+}
+
+export function isOfflineTransportError(err) {
+  if (!err) return false;
+  return (
+    err.code === 'BACKEND_OFFLINE' ||
+    err.code === 'NETWORK_ERROR' ||
+    err.code === 'TIMEOUT' ||
+    err.status === 502 ||
+    err.status === 503 ||
+    err.status === 504 ||
+    err.status === 530
+  );
+}
+
+export function triggerOfflineFallback(message) {
+  const storage = getStorage();
+  if (storage) {
+    storage.setItem(MOCK_PREF_KEY, '1');
+    storage.setItem(MOCK_SOURCE_KEY, 'offline');
+    storage.setItem(
+      FALLBACK_MSG_KEY,
+      message || 'Backend server is offline or unreachable — switched automatically to Interactive Demo mode.',
+    );
+  }
+  emitBackendModeChange();
+}
+
+export function switchToDemoMode() {
+  setMockModePreference(true, 'manual');
+  emitBackendModeChange();
 }
 
 export function getAuthSession() {
@@ -117,6 +223,10 @@ async function apiFetch(path, { method = 'GET', body, auth = false, timeoutMs = 
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
+  const backendUrl = getBackendUrl();
+  if (backendUrl) {
+    headers['X-Ghost-Backend-Url'] = backendUrl;
+  }
   if (auth) {
     const { token } = getAuthSession();
     if (!token) {
@@ -154,9 +264,71 @@ async function trusteeSignedFetch(method, path, body, trusteeCred) {
     res = await signedFetch(method, path, body, trusteeCred);
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    throw new ApiError('SIGNED_FETCH_ERROR', err?.message || 'Signed request failed.', {}, 0);
+    throw new ApiError(
+      err?.code || 'SIGNED_FETCH_ERROR',
+      err?.message || 'Signed request failed.',
+      err?.extra || {},
+      err?.status || 0,
+    );
   }
   return handleResponse(res);
+}
+
+async function withOfflineFallback(liveCall, fallbackCall) {
+  if (isMockMode()) {
+    return fallbackCall();
+  }
+  try {
+    return await liveCall();
+  } catch (err) {
+    if (isOfflineTransportError(err)) {
+      triggerOfflineFallback(
+        err?.message && err.code === 'TIMEOUT'
+          ? 'Live backend timed out (server offline) — switched automatically to Interactive Demo mode.'
+          : 'Backend server is offline or unreachable — switched automatically to Interactive Demo mode.',
+      );
+      return fallbackCall();
+    }
+    throw err;
+  }
+}
+
+export async function probeBackendHealth({ urlOverride, timeoutMs = 3000 } = {}) {
+  if (typeof urlOverride === 'string') {
+    setBackendUrl(urlOverride);
+  }
+  try {
+    const res = await apiFetch('/api/health', { timeoutMs });
+    return { ok: true, data: res };
+  } catch (err) {
+    if (isOfflineTransportError(err)) {
+      triggerOfflineFallback('Live backend offline — running in Interactive Demo mode.');
+    }
+    return { ok: false, error: err };
+  }
+}
+
+export async function connectLiveBackend(urlOverride) {
+  if (typeof urlOverride === 'string') {
+    setBackendUrl(urlOverride);
+  }
+  try {
+    const data = await apiFetch('/api/health', { timeoutMs: 4000 });
+    const current = getAuthSession();
+    if (current.token && current.token.startsWith('mock-jwt-')) {
+      clearAuthSession();
+    }
+    setMockModePreference(false);
+    return { ok: true, data };
+  } catch (err) {
+    const msg = isOfflineTransportError(err)
+      ? 'Live backend is still offline — remaining in Interactive Demo mode.'
+      : err?.message || 'Unable to verify live backend.';
+    if (isOfflineTransportError(err)) {
+      triggerOfflineFallback(msg);
+    }
+    return { ok: false, error: err instanceof ApiError ? err : new ApiError('BACKEND_OFFLINE', msg, {}, 503) };
+  }
 }
 
 // ============================================================================
@@ -402,14 +574,14 @@ function buildMockForensicsReport(presetId, text) {
 // ============================================================================
 
 export async function health() {
-  if (isMockMode()) {
-    return { status: 'ok', mock: true };
-  }
-  return apiFetch('/api/health');
+  return withOfflineFallback(
+    () => apiFetch('/api/health'),
+    () => ({ status: 'ok', mock: true }),
+  );
 }
 
 export async function login(username, password) {
-  if (isMockMode()) {
+  const demoLogin = () => {
     const role = username.toLowerCase().includes('analyst') ? 'analyst' : 'admin';
     const session = {
       token: `mock-jwt-${role}-${nowSec()}`,
@@ -418,233 +590,337 @@ export async function login(username, password) {
     };
     setAuthSession(session);
     return session;
-  }
-  const res = await apiFetch('/api/auth/login', {
-    method: 'POST',
-    body: { username, password },
-  });
-  setAuthSession(res);
-  return res;
+  };
+  return withOfflineFallback(
+    async () => {
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: { username, password },
+      });
+      setAuthSession(res);
+      return res;
+    },
+    demoLogin,
+  );
 }
 
 export async function getChallenge() {
-  if (isMockMode()) {
-    return { nonce: makeHex(nowSec(), 64), expires_in: 120 };
-  }
-  return apiFetch('/api/challenge');
+  return withOfflineFallback(
+    () => apiFetch('/api/challenge'),
+    () => ({ nonce: makeHex(nowSec(), 64), expires_in: 120 }),
+  );
 }
 
 export async function getStatus() {
-  if (isMockMode()) {
-    advanceMockReleaseIfReady();
-    return {
-      epoch: mockState.epoch,
-      state: mockState.state,
-      active_version: mockState.active_version,
-      timelock: mockState.timelock,
-      t0: mockState.t0,
-      r0: mockState.r0,
-      server_time: nowSec(),
-      threshold: 3,
-      quorum: { ...mockState.quorum },
-      tokens_ready: mockState.tokens_ready,
-      archive_open: mockState.archive_open,
-      tamper: mockState.tamper,
-    };
-  }
-  return apiFetch('/api/status');
+  return withOfflineFallback(
+    () => apiFetch('/api/status'),
+    () => {
+      advanceMockReleaseIfReady();
+      return {
+        epoch: mockState.epoch,
+        state: mockState.state,
+        active_version: mockState.active_version,
+        timelock: mockState.timelock,
+        t0: mockState.t0,
+        r0: mockState.r0,
+        server_time: nowSec(),
+        threshold: 3,
+        quorum: { ...mockState.quorum },
+        tokens_ready: mockState.tokens_ready,
+        archive_open: mockState.archive_open,
+        tamper: mockState.tamper,
+      };
+    },
+  );
 }
 
 export async function submitQuorumShare(epoch, kind, share, trusteeCred) {
-  if (isMockMode()) {
-    const trusteeId = trusteeCred?.id || 'trustee:1';
-    if (mockState.trusteesSeen[kind]?.has(trusteeId)) {
-      throw new ApiError('DUPLICATE', 'Trustee already submitted this share.', {}, 409);
-    }
-    mockState.trusteesSeen[kind].add(trusteeId);
-    const count = mockState.trusteesSeen[kind].size;
-    mockState.quorum[kind] = count;
-
-    if (kind === 'release' && count >= 3) {
-      mockState.state = 'QUORUM_ARMED';
-      appendMockAudit('QUORUM_ARMED', { kind: 'release', count }, true);
-      if (nowSec() >= mockState.t0) {
-        advanceMockReleaseIfReady();
-        return { kind, count, threshold: 3, state: mockState.state, result: 'released' };
+  return withOfflineFallback(
+    () => trusteeSignedFetch('POST', `/api/quorum/${epoch}/shares`, { kind, share }, trusteeCred),
+    () => {
+      const trusteeId = trusteeCred?.id || 'trustee:1';
+      if (mockState.trusteesSeen[kind]?.has(trusteeId)) {
+        throw new ApiError('DUPLICATE', 'Trustee already submitted this share.', {}, 409);
       }
-      return { kind, count, threshold: 3, state: mockState.state, result: 'armed' };
-    }
-    if (kind === 'archive' && count >= 3) {
-      mockState.archive_open = true;
-      appendMockAudit('ARCHIVE_OPEN', { count }, true);
-      return { kind, count, threshold: 3, state: mockState.state, result: 'archive_open' };
-    }
-    return { kind, count, threshold: 3, state: mockState.state, result: 'pending' };
-  }
-  return trusteeSignedFetch('POST', `/api/quorum/${epoch}/shares`, { kind, share }, trusteeCred);
+      mockState.trusteesSeen[kind].add(trusteeId);
+      const count = mockState.trusteesSeen[kind].size;
+      mockState.quorum[kind] = count;
+
+      if (kind === 'release' && count >= 3) {
+        mockState.state = 'QUORUM_ARMED';
+        appendMockAudit('QUORUM_ARMED', { kind: 'release', count }, true);
+        if (nowSec() >= mockState.t0) {
+          advanceMockReleaseIfReady();
+          return { kind, count, threshold: 3, state: mockState.state, result: 'released' };
+        }
+        return { kind, count, threshold: 3, state: mockState.state, result: 'armed' };
+      }
+      if (kind === 'archive' && count >= 3) {
+        mockState.archive_open = true;
+        appendMockAudit('ARCHIVE_OPEN', { count }, true);
+        return { kind, count, threshold: 3, state: mockState.state, result: 'archive_open' };
+      }
+      return { kind, count, threshold: 3, state: mockState.state, result: 'pending' };
+    },
+  );
 }
 
 export async function submitCompromiseSwitch(epoch, trusteeCred, revoke = 1, nextVersion = 2) {
-  if (isMockMode()) {
-    if (mockState.state === 'RELEASE_OPEN' || mockState.state === 'EXAM_CLOSED' || mockState.state === 'AUDIT_DONE') {
-      throw new ApiError('WRONG_STATE', 'v2 switch is refused after release opens.', { state: mockState.state }, 409);
-    }
-    const trusteeId = trusteeCred?.id || 'trustee:1';
-    if (mockState.trusteesSeen.switch.has(trusteeId)) {
-      throw new ApiError('DUPLICATE', 'Trustee already voted for v2 switch.', {}, 409);
-    }
-    mockState.trusteesSeen.switch.add(trusteeId);
-    const count = mockState.trusteesSeen.switch.size;
-    mockState.quorum.switch = count;
-    const switched = count >= 3;
-    if (switched) {
-      mockState.active_version = nextVersion;
-      appendMockAudit('V2_SWITCH', { revoke, new: nextVersion }, true);
-    }
-    return { count, threshold: 3, switched, active_version: mockState.active_version };
-  }
-  return trusteeSignedFetch('POST', '/api/compromise', { epoch, revoke, new: nextVersion }, trusteeCred);
+  return withOfflineFallback(
+    () => trusteeSignedFetch('POST', '/api/compromise', { epoch, revoke, new: nextVersion }, trusteeCred),
+    () => {
+      if (mockState.state === 'RELEASE_OPEN' || mockState.state === 'EXAM_CLOSED' || mockState.state === 'AUDIT_DONE') {
+        throw new ApiError('WRONG_STATE', 'v2 switch is refused after release opens.', { state: mockState.state }, 409);
+      }
+      const trusteeId = trusteeCred?.id || 'trustee:1';
+      if (mockState.trusteesSeen.switch.has(trusteeId)) {
+        throw new ApiError('DUPLICATE', 'Trustee already voted for v2 switch.', {}, 409);
+      }
+      mockState.trusteesSeen.switch.add(trusteeId);
+      const count = mockState.trusteesSeen.switch.size;
+      mockState.quorum.switch = count;
+      const switched = count >= 3;
+      if (switched) {
+        mockState.active_version = nextVersion;
+        appendMockAudit('V2_SWITCH', { revoke, new: nextVersion }, true);
+      }
+      return { count, threshold: 3, switched, active_version: mockState.active_version };
+    },
+  );
 }
 
 export async function getReleaseCodes(epoch, center) {
-  if (isMockMode()) {
-    if (!mockState.tokens_ready) {
-      throw new ApiError('NOT_RELEASED', 'Tokens are built once quorum is met and T0 is reached.', {}, 409);
-    }
-    const token =
-      'AQAAAA' +
-      String(center).padStart(3, '0') +
-      '_' +
-      makeHex(epoch * 1000 + Number(center), 144).slice(0, 144);
-    return {
-      center: Number(center),
-      version: mockState.active_version,
-      token,
-      sms: `GP1 ${token}`,
-      voice: '4K9M2R7PA-8QW3XN5TB-6YH4ZP9VC-2JM7KD8LF',
-      bytes: 116,
-      chars: 155,
-      voice_chars: 36,
-    };
-  }
-  return apiFetch(`/api/release/${epoch}/${center}/codes`, { auth: true });
+  return withOfflineFallback(
+    () => apiFetch(`/api/release/${epoch}/${center}/codes`, { auth: true }),
+    () => {
+      if (!mockState.tokens_ready) {
+        throw new ApiError('NOT_RELEASED', 'Tokens are built once quorum is met and T0 is reached.', {}, 409);
+      }
+      const token =
+        'AQAAAA' +
+        String(center).padStart(3, '0') +
+        '_' +
+        makeHex(epoch * 1000 + Number(center), 144).slice(0, 144);
+      return {
+        center: Number(center),
+        version: mockState.active_version,
+        token,
+        sms: `GP1 ${token}`,
+        voice: '4K9M2R7PA-8QW3XN5TB-6YH4ZP9VC-2JM7KD8LF',
+        bytes: 116,
+        chars: 155,
+        voice_chars: 36,
+      };
+    },
+  );
 }
 
 export async function closeArchive() {
-  if (isMockMode()) {
-    mockState.archive_open = false;
-    mockState.quorum.archive = 0;
-    mockState.trusteesSeen.archive.clear();
-    appendMockAudit('ARCHIVE_CLOSED', {}, true);
-    return { archive_open: false };
-  }
-  return apiFetch('/api/archive/close', { method: 'POST', auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/archive/close', { method: 'POST', auth: true }),
+    () => {
+      mockState.archive_open = false;
+      mockState.quorum.archive = 0;
+      mockState.trusteesSeen.archive.clear();
+      appendMockAudit('ARCHIVE_CLOSED', {}, true);
+      return { archive_open: false };
+    },
+  );
 }
 
 export async function resetSystem(mode = 'soft') {
-  if (isMockMode()) {
-    if (mode === 'hard') {
-      const nextEpoch = mockState.epoch + 1;
-      mockState = createInitialMockState();
-      mockState.epoch = nextEpoch;
-      mockState.root = makeHex(700 + nextEpoch, 64);
+  return withOfflineFallback(
+    () =>
+      apiFetch(`/api/admin/reset?mode=${encodeURIComponent(mode)}`, {
+        method: 'POST',
+        auth: true,
+        timeoutMs: mode === 'hard' ? 120000 : 20000,
+      }),
+    () => {
+      if (mode === 'hard') {
+        const nextEpoch = mockState.epoch + 1;
+        mockState = createInitialMockState();
+        mockState.epoch = nextEpoch;
+        mockState.root = makeHex(700 + nextEpoch, 64);
+        return { state: mockState.state, epoch: mockState.epoch, t0: mockState.t0 };
+      }
+      mockState.state = 'MERKLE_ANCHORED';
+      mockState.active_version = 1;
+      mockState.quorum = { release: 0, archive: 0, switch: 0 };
+      mockState.trusteesSeen = { release: new Set(), archive: new Set(), switch: new Set() };
+      mockState.tokens_ready = false;
+      mockState.archive_open = false;
+      mockState.tamper = 'off';
+      appendMockAudit('SOFT_RESET', { epoch: mockState.epoch }, true);
       return { state: mockState.state, epoch: mockState.epoch, t0: mockState.t0 };
-    }
-    mockState.state = 'MERKLE_ANCHORED';
-    mockState.active_version = 1;
-    mockState.quorum = { release: 0, archive: 0, switch: 0 };
-    mockState.trusteesSeen = { release: new Set(), archive: new Set(), switch: new Set() };
-    mockState.tokens_ready = false;
-    mockState.archive_open = false;
-    mockState.tamper = 'off';
-    appendMockAudit('SOFT_RESET', { epoch: mockState.epoch }, true);
-    return { state: mockState.state, epoch: mockState.epoch, t0: mockState.t0 };
-  }
-  return apiFetch(`/api/admin/reset?mode=${encodeURIComponent(mode)}`, {
-    method: 'POST',
-    auth: true,
-    timeoutMs: mode === 'hard' ? 120000 : 20000,
-  });
+    },
+  );
 }
 
 export async function closeExam() {
-  if (isMockMode()) {
-    mockState.state = 'EXAM_CLOSED';
-    appendMockAudit('EXAM_CLOSED', { epoch: mockState.epoch }, true);
-    return { state: 'EXAM_CLOSED', chain_head: mockState.chain_head };
-  }
-  return apiFetch('/api/admin/close-exam', { method: 'POST', auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/admin/close-exam', { method: 'POST', auth: true }),
+    () => {
+      mockState.state = 'EXAM_CLOSED';
+      appendMockAudit('EXAM_CLOSED', { epoch: mockState.epoch }, true);
+      return { state: 'EXAM_CLOSED', chain_head: mockState.chain_head };
+    },
+  );
 }
 
 export async function markAuditDone() {
-  if (isMockMode()) {
-    mockState.state = 'AUDIT_DONE';
-    appendMockAudit('AUDIT_DONE', { epoch: mockState.epoch }, true);
-    return { state: 'AUDIT_DONE' };
-  }
-  return apiFetch('/api/admin/audit-done', { method: 'POST', auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/admin/audit-done', { method: 'POST', auth: true }),
+    () => {
+      mockState.state = 'AUDIT_DONE';
+      appendMockAudit('AUDIT_DONE', { epoch: mockState.epoch }, true);
+      return { state: 'AUDIT_DONE' };
+    },
+  );
 }
 
 export async function saveAnchorRef(url) {
-  if (isMockMode()) {
-    mockState.external_ref = url;
-    return { external_ref: url };
+  return withOfflineFallback(
+    () =>
+      apiFetch('/api/admin/anchor-ref', {
+        method: 'POST',
+        body: { url },
+        auth: true,
+      }),
+    () => {
+      mockState.external_ref = url;
+      return { external_ref: url };
+    },
+  );
+}
+
+let _detBaselinePromise = null;
+async function loadDeterministicBaseline() {
+  if (!_detBaselinePromise) {
+    _detBaselinePromise = import('../data/deterministicAnalytics.json').then((m) => m.default || m);
   }
-  return apiFetch('/api/admin/anchor-ref', {
-    method: 'POST',
-    body: { url },
-    auth: true,
-  });
+  return _detBaselinePromise;
 }
 
 export async function getFairness() {
-  if (isMockMode()) {
-    const exposureV1 = Array.from({ length: 20 }, (_, i) => ({
-      setter: i + 1,
-      max_in_any_paper: 5 + (i % 2),
-    }));
-    const exposureV2 = Array.from({ length: 20 }, (_, i) => ({
-      setter: i + 21,
-      max_in_any_paper: 4 + ((i + 1) % 3),
-    }));
-    return {
+  return withOfflineFallback(
+    () => apiFetch('/api/fairness'),
+    async () => {
+      const base = await loadDeterministicBaseline();
+      return {
+        ...base.fairness,
+        epoch: mockState.epoch,
+      };
+    },
+  );
+}
+
+export async function getAnalyticsDashboard() {
+  return withOfflineFallback(
+    () => apiFetch('/api/analytics/dashboard'),
+    async () => {
+      const base = await loadDeterministicBaseline();
+      return {
+        epoch: mockState.epoch,
+        fairness: { ...base.fairness, epoch: mockState.epoch },
+        difficulty: { ...base.difficulty, epoch: mockState.epoch },
+        similarity: { ...base.similarity, epoch: mockState.epoch },
+        progress: {
+          epoch: mockState.epoch,
+          status: 'COMPLETE',
+          processed: 499500,
+          total: 499500,
+          percent: 100,
+          batches: [
+            { processed: 124875, total: 499500 },
+            { processed: 249750, total: 499500 },
+            { processed: 374625, total: 499500 },
+            { processed: 499500, total: 499500 },
+          ],
+          duration_ms: base.similarity?.duration_ms || 38,
+        },
+      };
+    },
+  );
+}
+
+export async function getSinglePaperSimilarity(center, version) {
+  return withOfflineFallback(
+    () => apiFetch(`/api/analytics/similarity/paper/${center}/${version}`),
+    async () => {
+      const base = await loadDeterministicBaseline();
+      const c = Number(center);
+      const v = Number(version);
+      const targetPaper = `C${String(c).padStart(3, '0')}-v${v}`;
+      const fromTop = (base.similarity?.high_pairs || [])
+        .filter((p) => p.paper_a === targetPaper || p.paper_b === targetPaper)
+        .map((p) => {
+          const isA = p.paper_a === targetPaper;
+          return {
+            center: isA ? p.center_b : p.center_a,
+            version: isA ? p.version_b : p.version_a,
+            paper: isA ? p.paper_b : p.paper_a,
+            shared_questions: p.shared_questions,
+            jaccard_pct: p.jaccard_pct,
+            overlap_pct: p.overlap_pct,
+            status: p.status,
+          };
+        });
+      return {
+        available: true,
+        epoch: mockState.epoch,
+        center: c,
+        version: v,
+        paper: targetPaper,
+        peers_compared: 999,
+        max_overlap_pct: fromTop[0]?.overlap_pct ?? base.similarity?.max_overlap_pct ?? 20,
+        max_jaccard_pct: fromTop[0]?.jaccard_pct ?? base.similarity?.max_jaccard_pct ?? 11.11,
+        top_peers: fromTop.length > 0 ? fromTop : (base.similarity?.top_20_pairs || []).slice(0, 12).map((p) => ({
+          center: p.center_b,
+          version: p.version_b,
+          paper: p.paper_b,
+          shared_questions: p.shared_questions,
+          jaccard_pct: p.jaccard_pct,
+          overlap_pct: p.overlap_pct,
+          status: p.status,
+        })),
+        same_version_distribution: [],
+        note: 'Offline pre-computed epoch baseline.',
+      };
+    },
+  );
+}
+
+export async function getAnalyticsProgress() {
+  return withOfflineFallback(
+    () => apiFetch('/api/analytics/progress'),
+    () => ({
       epoch: mockState.epoch,
-      versions: {
-        '1': {
-          theta: {
-            '-1': { min: 27.9, max: 28.28, spread: 0.38 },
-            '0': { min: 45.1, max: 45.49, spread: 0.39 },
-            '1': { min: 66.2, max: 66.61, spread: 0.41 },
-          },
-          swaps_used: 1420,
-        },
-        '2': {
-          theta: {
-            '-1': { min: 28.0, max: 28.42, spread: 0.42 },
-            '0': { min: 45.05, max: 45.47, spread: 0.42 },
-            '1': { min: 66.1, max: 66.54, spread: 0.44 },
-          },
-          swaps_used: 1385,
-        },
-      },
-      constraints: {
-        papers: 1000,
-        questions_per_paper: 90,
-        per_topic: 9,
-        max_per_setter_seen: 6,
-        unique_sets: true,
-        groups_disjoint: true,
-      },
-      setter_exposure: { '1': exposureV1, '2': exposureV2 },
-      sensitivity: { worst: { '-1': 0.43, '0': 0.45, '1': 0.47 }, runs: 20 },
-    };
-  }
-  return apiFetch('/api/fairness');
+      status: 'COMPLETE',
+      processed: 499500,
+      total: 499500,
+      percent: 100,
+      batches: [
+        { processed: 124875, total: 499500 },
+        { processed: 249750, total: 499500 },
+        { processed: 374625, total: 499500 },
+        { processed: 499500, total: 499500 },
+      ],
+    }),
+  );
+}
+
+export async function recomputeAnalytics() {
+  return withOfflineFallback(
+    () => apiFetch('/api/analytics/recompute', { method: 'POST', auth: true }),
+    () => ({ status: 'COMPLETE', epoch: mockState.epoch }),
+  );
 }
 
 export async function getAnchor() {
-  if (isMockMode()) {
-    return {
+  return withOfflineFallback(
+    () => apiFetch('/api/anchor'),
+    () => ({
       epoch: mockState.epoch,
       root: mockState.root,
       root_sig: mockState.root_sig,
@@ -654,129 +930,141 @@ export async function getAnchor() {
       audit_fpr: mockState.audit_fpr,
       r0: mockState.r0,
       chain_head: mockState.chain_head,
-      external_ref: mockState.external_ref || 'https://gist.github.com/example/ghost-paper-anchor',
-    };
-  }
-  return apiFetch('/api/anchor');
+      external_ref: mockState.external_ref || 'https://gist.github.com/example/sealvault-anchor',
+    }),
+  );
 }
 
 export async function getMerkleProof(center, version) {
-  if (isMockMode()) {
-    const c = Number(center);
-    const v = Number(version);
-    const index = (v - 1) * 500 + (c - 1);
-    const tampered = mockState.tamper !== 'off' && c === 7 && v === 1;
-    return {
-      center: c,
-      version: v,
-      index,
-      leaf: makeHex(index + 100, 64),
-      proof: Array.from({ length: 10 }, (_, lvl) => makeHex(index * 31 + lvl + 1, 64)),
-      root: mockState.root,
-      ok: !tampered,
-    };
-  }
-  return apiFetch(`/api/merkle/proof/${center}/${version}`);
+  return withOfflineFallback(
+    () => apiFetch(`/api/merkle/proof/${center}/${version}`),
+    () => {
+      const c = Number(center);
+      const v = Number(version);
+      const index = (v - 1) * 500 + (c - 1);
+      const tampered = mockState.tamper !== 'off' && c === 7 && v === 1;
+      return {
+        center: c,
+        version: v,
+        index,
+        leaf: makeHex(index + 100, 64),
+        proof: Array.from({ length: 10 }, (_, lvl) => makeHex(index * 31 + lvl + 1, 64)),
+        root: mockState.root,
+        ok: !tampered,
+      };
+    },
+  );
 }
 
 export async function getForensicsPresets() {
-  if (isMockMode()) {
-    return MOCK_PRESETS;
-  }
-  return apiFetch('/api/forensics/presets', { auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/forensics/presets', { auth: true }),
+    () => MOCK_PRESETS,
+  );
 }
 
 export async function analyzeLeak({ text, preset }) {
-  if (isMockMode()) {
-    return buildMockForensicsReport(preset, text);
-  }
-  const body = preset ? { preset } : { text };
-  return apiFetch('/api/forensics/analyze', {
-    method: 'POST',
-    body,
-    auth: true,
-    timeoutMs: 30000,
-  });
+  return withOfflineFallback(
+    () => {
+      const body = preset ? { preset } : { text };
+      return apiFetch('/api/forensics/analyze', {
+        method: 'POST',
+        body,
+        auth: true,
+        timeoutMs: 30000,
+      });
+    },
+    () => buildMockForensicsReport(preset, text),
+  );
 }
 
 export async function setTamperMode(mode) {
-  if (isMockMode()) {
-    mockState.tamper = mode;
-    appendMockAudit('TAMPER_TOGGLE', { mode }, false);
-    return {
-      mode,
-      target: mode === 'off' ? null : { center: 7, version: 1 },
-    };
-  }
-  return apiFetch('/api/forensics/tamper', {
-    method: 'POST',
-    body: { mode },
-    auth: true,
-  });
+  return withOfflineFallback(
+    () =>
+      apiFetch('/api/forensics/tamper', {
+        method: 'POST',
+        body: { mode },
+        auth: true,
+      }),
+    () => {
+      mockState.tamper = mode;
+      appendMockAudit('TAMPER_TOGGLE', { mode }, false);
+      return {
+        mode,
+        target: mode === 'off' ? null : { center: 7, version: 1 },
+      };
+    },
+  );
 }
 
 export async function getAuditLog(limit = 200) {
-  if (isMockMode()) {
-    return {
+  return withOfflineFallback(
+    () => apiFetch(`/api/audit?limit=${encodeURIComponent(limit)}`, { auth: true }),
+    () => ({
       epoch: mockState.epoch,
       head: mockState.chain_head,
       entries: mockState.audit_entries.slice(-limit),
-    };
-  }
-  return apiFetch(`/api/audit?limit=${encodeURIComponent(limit)}`, { auth: true });
+    }),
+  );
 }
 
 export async function verifyAuditChain() {
-  if (isMockMode()) {
-    const ckpts = mockState.audit_entries.filter((e) => e.checkpoint).length;
-    return {
-      ok: true,
-      length: mockState.audit_entries.length,
-      checkpoints: ckpts,
-      checkpoints_ok: true,
-      first_bad_id: null,
-      reason: null,
-    };
-  }
-  return apiFetch('/api/audit/verify', { method: 'POST', auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/audit/verify', { method: 'POST', auth: true }),
+    () => {
+      const ckpts = mockState.audit_entries.filter((e) => e.checkpoint).length;
+      return {
+        ok: true,
+        length: mockState.audit_entries.length,
+        checkpoints: ckpts,
+        checkpoints_ok: true,
+        first_bad_id: null,
+        reason: null,
+      };
+    },
+  );
 }
 
-// P2 Time-lock demo endpoints (only rendered when status.timelock === true)
+// Time-lock demo endpoints (only rendered when status.timelock === true)
 export async function createTimelockDemo(text) {
-  if (isMockMode()) {
-    const id = `tl-${nowSec()}`;
-    mockState.timelockDemos[id] = { unlockAt: nowSec() + 18, text };
-    return { id, round: mockState.r0 + 6, unlock_at: nowSec() + 18 };
-  }
-  return apiFetch('/api/timelock/demo', { method: 'POST', body: { text }, auth: true });
+  return withOfflineFallback(
+    () => apiFetch('/api/timelock/demo', { method: 'POST', body: { text }, auth: true }),
+    () => {
+      const id = `tl-${nowSec()}`;
+      mockState.timelockDemos[id] = { unlockAt: nowSec() + 18, text };
+      return { id, round: mockState.r0 + 6, unlock_at: nowSec() + 18 };
+    },
+  );
 }
 
 export async function getTimelockDemo(id) {
-  if (isMockMode()) {
-    const item = mockState.timelockDemos[id];
-    const left = item ? Math.max(0, item.unlockAt - nowSec()) : 0;
-    return {
-      status: left === 0 ? 'open' : 'locked',
-      relay_has_beacon: left === 0,
-      seconds_left: left,
-      text: left === 0 ? item?.text || '' : null,
-    };
-  }
-  return apiFetch(`/api/timelock/demo/${encodeURIComponent(id)}`, { auth: true });
+  return withOfflineFallback(
+    () => apiFetch(`/api/timelock/demo/${encodeURIComponent(id)}`, { auth: true }),
+    () => {
+      const item = mockState.timelockDemos[id];
+      const left = item ? Math.max(0, item.unlockAt - nowSec()) : 0;
+      return {
+        status: left === 0 ? 'open' : 'locked',
+        relay_has_beacon: left === 0,
+        seconds_left: left,
+        text: left === 0 ? item?.text || '' : null,
+      };
+    },
+  );
 }
 
 export async function submitBeacon(round, signature) {
-  if (isMockMode()) {
-    return { ok: true };
-  }
-  return apiFetch('/api/beacon', {
-    method: 'POST',
-    body: { round, signature },
-    auth: true,
-  });
+  return withOfflineFallback(
+    () =>
+      apiFetch('/api/beacon', {
+        method: 'POST',
+        body: { round, signature },
+        auth: true,
+      }),
+    () => ({ ok: true }),
+  );
 }
 
-// Helper for instant mock T0 advance during local offline UI demo only (not a backend endpoint)
 export function mockDebugFastForwardT0() {
   if (isMockMode()) {
     mockState.t0 = nowSec() - 1;

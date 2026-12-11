@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ExternalLink, ShieldCheck, XCircle } from 'lucide-react';
+import {
+  Anchor,
+  Camera,
+  CheckCircle2,
+  ExternalLink,
+  GitBranch,
+  ScrollText,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import {
   getAnchor,
   getAuditLog,
@@ -9,17 +18,15 @@ import {
   verifyAuditChain,
 } from '../services/api.js';
 import { verifyRootSig } from '../lib/webcrypto.js';
+import { AuthGate } from '../components/AuthGate.jsx';
 import { ErrorBanner } from '../components/ErrorBanner.jsx';
 import { GlassCard } from '../components/GlassCard.jsx';
 import { HashText } from '../components/HashText.jsx';
 import { NavShell } from '../components/NavShell.jsx';
 import { Skeleton } from '../components/Skeleton.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
-import { humanize } from '../lib/labels.js';
-import { usePageTitle } from '../lib/usePageTitle.js';
 
 export default function AuditMerkleView() {
-  usePageTitle('Audit');
   const [anchor, setAnchor] = useState(null);
   const [center, setCenter] = useState(1);
   const [version, setVersion] = useState(1);
@@ -30,9 +37,11 @@ export default function AuditMerkleView() {
   const [busyProof, setBusyProof] = useState(false);
   const [busyVerify, setBusyVerify] = useState(false);
   const [snapshotMode, setSnapshotMode] = useState(false);
+  const [authSession, setAuthSession] = useState(() => getAuthSession());
 
-  const session = getAuthSession();
-  const hasAnalyst = Boolean(session.token) && (session.role === 'analyst' || session.role === 'admin');
+  const hasAnalyst =
+    Boolean(authSession.token) &&
+    (authSession.role === 'analyst' || authSession.role === 'admin');
 
   const rootSigValid = useMemo(() => {
     if (!anchor?.root || !anchor?.root_sig || !anchor?.sign_pub || snapshotMode || isMockMode()) {
@@ -89,7 +98,7 @@ export default function AuditMerkleView() {
         const data = await getAuditLog(200);
         if (!cancelled) setAuditLog(data);
       } catch {
-        // The table shows a sign-in hint until the log loads.
+        // Ignore if auth missing
       }
     })();
     return () => {
@@ -124,7 +133,7 @@ export default function AuditMerkleView() {
     setError(null);
     try {
       const res = await fetch('/snapshot/audit.json');
-      if (!res.ok) throw new Error('No saved snapshot is available.');
+      if (!res.ok) throw new Error('Snapshot JSON not found at /snapshot/audit.json');
       const snap = await res.json();
       setAnchor(snap.anchor);
       setProof(snap.proof);
@@ -136,245 +145,300 @@ export default function AuditMerkleView() {
     }
   };
 
-  const exitSnapshot = async () => {
-    setSnapshotMode(false);
-    setVerifyResult(null);
-    try {
-      const [a, p] = await Promise.all([getAnchor(), getMerkleProof(center, version)]);
-      setAnchor(a);
-      setProof(p);
-    } catch (err) {
-      setError(err);
-    }
-    if (hasAnalyst) refreshAudit();
-  };
-
   return (
-    <NavShell rightMeta={snapshotMode ? <StatusBadge label="SNAPSHOT (not live)" tone="amber" /> : null}>
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">Audit</h1>
-          <p className="page-desc">
-            Check the published root, any paper&apos;s inclusion proof and the tamper-evident event log.
-          </p>
-        </div>
-        <div className="page-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={handleLoadSnapshot}>
-            Load snapshot
-          </button>
-          {anchor?.external_ref && (
-            <a href={anchor.external_ref} target="_blank" rel="noreferrer" className="btn btn-sm">
-              Open public anchor <ExternalLink size={13} aria-hidden="true" />
-            </a>
+    <NavShell
+      rightMeta={
+        <div className="row-wrap">
+          {snapshotMode && <StatusBadge label="SNAPSHOT (not live)" tone="amber" />}
+          {anchor && (
+            <>
+              <StatusBadge label={`Epoch ${anchor.epoch}`} tone="cyan" />
+              <StatusBadge label={`R0: ${anchor.r0}`} tone="violet" />
+            </>
           )}
         </div>
-      </header>
-
-      {snapshotMode && (
-        <div className="banner banner-warn row-between">
-          <span>
-            <strong>SNAPSHOT (not live).</strong> These values are saved data, not the running system.
-          </span>
-          <button type="button" className="btn btn-sm" onClick={exitSnapshot}>
-            Exit snapshot
-          </button>
-        </div>
-      )}
-
-      <ErrorBanner error={error} onDismiss={() => setError(null)} />
-
-      <GlassCard
-        title="Published anchor"
-        subtitle={`Compare these values with the public anchor${anchor?.epoch ? ` for epoch ${anchor.epoch}` : ''}.`}
-        actions={
-          rootSigValid !== null && (
-            <StatusBadge
-              label={rootSigValid ? 'Root signature valid' : 'Root signature invalid'}
-              tone={rootSigValid ? 'green' : 'red'}
-            />
-          )
-        }
-      >
-        {anchor ? (
-          <dl className="fact-list">
+      }
+    >
+      <div className="stack-lg">
+        {snapshotMode && (
+          <div className="banner banner-warn">
             <div>
-              <dt>Merkle root</dt>
-              <dd>
-                <HashText value={anchor.root} />
-              </dd>
+              <strong>SNAPSHOT (not live):</strong> Displaying static pre-computed anchor &amp; audit data from{' '}
+              <code>/snapshot/audit.json</code>.
             </div>
-            <div>
-              <dt>Signing key</dt>
-              <dd className="font-mono">{anchor.sign_fpr || '–'}</dd>
-            </div>
-            <div>
-              <dt>Audit key</dt>
-              <dd className="font-mono">{anchor.audit_fpr || '–'}</dd>
-            </div>
-            <div>
-              <dt>Chain head</dt>
-              <dd>
-                <HashText value={anchor.chain_head} />
-              </dd>
-            </div>
-            <div>
-              <dt>Root signature</dt>
-              <dd>
-                <HashText value={anchor.root_sig} />
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <Skeleton lines={2} height={24} />
-        )}
-      </GlassCard>
-
-      <GlassCard
-        title="Inclusion proof"
-        subtitle="The hash path from one paper to the published root."
-        actions={
-          <form
-            className="row-wrap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              fetchProof(center, version);
-            }}
-          >
-            <label className="muted" htmlFor="proof-center" style={{ fontSize: 13 }}>
-              Center
-            </label>
-            <input
-              id="proof-center"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={500}
-              className="input tabular"
-              style={{ width: 84 }}
-              value={center}
-              onChange={(e) => setCenter(Number(e.target.value) || 1)}
-            />
-            <select
-              className="select"
-              style={{ width: 'auto' }}
-              value={version}
-              onChange={(e) => setVersion(Number(e.target.value))}
-              aria-label="Paper version"
-            >
-              <option value={1}>Version 1</option>
-              <option value={2}>Version 2</option>
-            </select>
-            <button type="submit" className="btn btn-sm" disabled={busyProof}>
-              {busyProof ? 'Checking…' : 'Check'}
-            </button>
-          </form>
-        }
-      >
-        {proof ? (
-          <div className="stack-md">
-            <div className="row-between">
-              <div className="row-wrap">
-                <StatusBadge label={proof.ok ? 'Verified' : 'Mismatch'} tone={proof.ok ? 'green' : 'red'} />
-                <span className="muted" style={{ fontSize: 13 }}>
-                  Center {proof.center} · version {proof.version} · leaf {proof.index}
-                </span>
-              </div>
-              <HashText value={proof.leaf} label="Leaf" />
-            </div>
-
-            <ol className="merkle-path">
-              {(proof.proof || []).map((sib, level) => {
-                const side = ((proof.index >> level) & 1) === 0 ? 'right' : 'left';
-                return (
-                  <li key={level} className={`merkle-step ${proof.ok ? 'ok' : 'bad'}`}>
-                    <span className="row-wrap">
-                      {proof.ok ? (
-                        <CheckCircle2 size={15} style={{ color: 'var(--green)' }} aria-hidden="true" />
-                      ) : (
-                        <XCircle size={15} style={{ color: 'var(--red)' }} aria-hidden="true" />
-                      )}
-                      <span style={{ fontSize: 13, fontWeight: 600 }}>Level {level}</span>
-                      <span className="muted" style={{ fontSize: 12.5 }}>
-                        {side} sibling
-                      </span>
-                    </span>
-                    <HashText value={sib} />
-                  </li>
-                );
-              })}
-              <li className={`merkle-step ${proof.ok ? 'ok' : 'bad'}`}>
-                <span className="row-wrap">
-                  {proof.ok ? (
-                    <CheckCircle2 size={15} style={{ color: 'var(--green)' }} aria-hidden="true" />
-                  ) : (
-                    <XCircle size={15} style={{ color: 'var(--red)' }} aria-hidden="true" />
-                  )}
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>Published root</span>
-                </span>
-                <HashText value={proof.root} />
-              </li>
-            </ol>
-          </div>
-        ) : (
-          <Skeleton lines={5} height={22} />
-        )}
-      </GlassCard>
-
-      <GlassCard
-        title="Event log"
-        subtitle="Each entry is hash-linked to the one before it, with signed checkpoints."
-        actions={
-          <div className="row-wrap">
-            <button type="button" className="btn btn-sm btn-ghost" disabled={!hasAnalyst} onClick={refreshAudit}>
-              Refresh log
-            </button>
             <button
               type="button"
-              className="btn btn-success btn-sm"
-              disabled={!hasAnalyst || busyVerify}
-              onClick={handleVerifyChain}
+              className="btn btn-sm"
+              onClick={async () => {
+                setSnapshotMode(false);
+                setVerifyResult(null);
+                try {
+                  const [a, p] = await Promise.all([getAnchor(), getMerkleProof(center, version)]);
+                  setAnchor(a);
+                  setProof(p);
+                } catch (err) {
+                  setError(err);
+                }
+                if (hasAnalyst) refreshAudit();
+              }}
             >
-              <ShieldCheck size={14} aria-hidden="true" /> {busyVerify ? 'Verifying…' : 'Verify chain'}
+              Exit snapshot
             </button>
           </div>
-        }
-      >
-        <div className="stack-md">
-          {verifyResult && (
-            <div className={`banner ${verifyResult.ok ? 'banner-success' : 'banner-error'}`} role="status">
-              {verifyResult.ok ? (
-                <span>
-                  <strong>Chain verified:</strong> {verifyResult.length} entries checked; {verifyResult.checkpoints}{' '}
-                  checkpoints {verifyResult.checkpoints_ok ? 'valid' : 'INVALID'}.
-                </span>
-              ) : (
-                <span>
-                  <strong>Chain broken at entry {verifyResult.first_bad_id}:</strong> {verifyResult.reason}
-                </span>
-              )}
-            </div>
-          )}
+        )}
 
-          {auditLog ? (
-            <div className="table-wrap">
-              <table className="hud-table">
-                <thead>
-                  <tr>
-                    <th scope="col">ID</th>
-                    <th scope="col">Time</th>
-                    <th scope="col">Event</th>
-                    <th scope="col">Checkpoint</th>
-                    <th scope="col">Hash</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(auditLog.entries || [])
-                    .slice()
-                    .reverse()
-                    .map((entry) => (
+        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+
+        {/* Anchor & External Gist Comparison */}
+        <GlassCard
+          title="Cryptographic Anchor & Key Fingerprints"
+          subtitle="Compare these 4-group fingerprints and root directly against the published Gist"
+          icon={Anchor}
+          actions={
+            <div className="row-wrap">
+              {rootSigValid !== null && (
+                <StatusBadge
+                  label={rootSigValid ? 'Root Sig Valid (Ed25519)' : 'Root Sig Invalid'}
+                  tone={rootSigValid ? 'green' : 'red'}
+                />
+              )}
+              <button type="button" className="btn btn-sm btn-ghost" onClick={handleLoadSnapshot}>
+                <Camera size={14} /> Load Snapshot
+              </button>
+              {anchor?.external_ref ? (
+                <a
+                  href={anchor.external_ref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-sm btn-primary"
+                >
+                  Open Public Gist <ExternalLink size={13} />
+                </a>
+              ) : null}
+            </div>
+          }
+        >
+          {anchor ? (
+            <div className="grid-kpis">
+              <div className="kpi-box">
+                <div className="kpi-label">Merkle Root (1,024 leaves)</div>
+                <div style={{ marginTop: 6 }}>
+                  <HashText value={anchor.root} />
+                </div>
+              </div>
+              <div className="kpi-box">
+                <div className="kpi-label">SignKey Fingerprint</div>
+                <div className="font-mono" style={{ marginTop: 8, fontSize: 15, color: 'var(--cyan)' }}>
+                  {anchor.sign_fpr}
+                </div>
+              </div>
+              <div className="kpi-box">
+                <div className="kpi-label">AuditKey Fingerprint</div>
+                <div className="font-mono" style={{ marginTop: 8, fontSize: 15, color: 'var(--violet)' }}>
+                  {anchor.audit_fpr}
+                </div>
+              </div>
+              <div className="kpi-box">
+                <div className="kpi-label">Chain Head</div>
+                <div style={{ marginTop: 6 }}>
+                  <HashText value={anchor.chain_head} />
+                </div>
+              </div>
+              <div className="kpi-box">
+                <div className="kpi-label">Root Signature (SignKey)</div>
+                <div style={{ marginTop: 6 }}>
+                  <HashText value={anchor.root_sig} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <Skeleton lines={2} height={24} />
+          )}
+        </GlassCard>
+
+        {/* 10-Level Merkle Proof Visualizer */}
+        <GlassCard
+          title="10-Level Merkle Proof Visualizer"
+          subtitle="Bottom-up sibling path from leaf(epoch, c, v) to the anchored Merkle root"
+          icon={GitBranch}
+          actions={
+            <div className="row-wrap">
+              {[
+                { c: 1, v: 1, label: 'C1 v1' },
+                { c: 7, v: 1, label: 'C7 v1' },
+                { c: 401, v: 1, label: 'C401 v1' },
+                { c: 1, v: 2, label: 'C1 v2' },
+              ].map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  className={`btn btn-sm ${center === q.c && version === q.v ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => {
+                    setCenter(q.c);
+                    setVersion(q.v);
+                    fetchProof(q.c, q.v);
+                  }}
+                >
+                  {q.label}
+                </button>
+              ))}
+              <input
+                type="number"
+                min={1}
+                max={500}
+                className="input font-mono"
+                style={{ width: 84, padding: '6px 10px' }}
+                value={center}
+                onChange={(e) => setCenter(Number(e.target.value) || 1)}
+                aria-label="Center ID"
+              />
+              <select
+                className="select font-mono"
+                style={{ width: 84, padding: '6px 10px' }}
+                value={version}
+                onChange={(e) => setVersion(Number(e.target.value))}
+                aria-label="Paper Version"
+              >
+                <option value={1}>v1</option>
+                <option value={2}>v2</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busyProof}
+                onClick={() => fetchProof(center, version)}
+              >
+                {busyProof ? 'Loading…' : 'Inspect Proof'}
+              </button>
+            </div>
+          }
+        >
+          {proof ? (
+            <div className="stack-md">
+              <div className="row-between">
+                <div className="row-wrap">
+                  <StatusBadge
+                    label={proof.ok ? 'Proof Verified' : 'Integrity Mismatch'}
+                    tone={proof.ok ? 'green' : 'red'}
+                  />
+                  <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Leaf Index #{proof.index} (Center {proof.center}, v{proof.version})
+                  </span>
+                </div>
+                <HashText value={proof.leaf} label="Leaf" />
+              </div>
+
+              <div className="stack-sm">
+                {(proof.proof || []).map((sib, level) => {
+                  const side = ((proof.index >> level) & 1) === 0 ? 'Right sibling' : 'Left sibling';
+                  return (
+                    <div
+                      key={level}
+                      className={`merkle-step ${proof.ok ? 'ok' : 'bad'}`}
+                    >
+                      <div className="row-wrap">
+                        {proof.ok ? (
+                          <CheckCircle2 size={15} style={{ color: 'var(--green)' }} />
+                        ) : (
+                          <XCircle size={15} style={{ color: 'var(--red)' }} />
+                        )}
+                        <span className="font-mono" style={{ fontSize: 12, fontWeight: 700 }}>
+                          Level {level}
+                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>({side})</span>
+                      </div>
+                      <HashText value={sib} />
+                    </div>
+                  );
+                })}
+                <div className={`merkle-step ${proof.ok ? 'ok' : 'bad'}`}>
+                  <div className="row-wrap">
+                    {proof.ok ? (
+                      <CheckCircle2 size={15} style={{ color: 'var(--green)' }} />
+                    ) : (
+                      <XCircle size={15} style={{ color: 'var(--red)' }} />
+                    )}
+                    <span className="font-mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--cyan)' }}>
+                      Anchored Root
+                    </span>
+                  </div>
+                  <HashText value={proof.root} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <Skeleton lines={5} height={22} />
+          )}
+        </GlassCard>
+
+        {!hasAnalyst && (
+          <AuthGate
+            requiredRole="analyst"
+            onAuthChange={(next) => setAuthSession(next)}
+          />
+        )}
+
+        {/* Hash-Chained Audit Ledger */}
+        <GlassCard
+          title="Audit Chain & Checkpoints"
+          subtitle="SHA-256 linked audit ledger with Ed25519 AuditKey checkpoints"
+          icon={ScrollText}
+          actions={
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!hasAnalyst}
+                onClick={refreshAudit}
+              >
+                Refresh log
+              </button>
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                disabled={!hasAnalyst || busyVerify}
+                onClick={handleVerifyChain}
+              >
+                <ShieldCheck size={14} /> {busyVerify ? 'Verifying…' : 'Verify chain'}
+              </button>
+            </div>
+          }
+        >
+          <div className="stack-md">
+            {verifyResult && (
+              <div className={`banner ${verifyResult.ok ? 'banner-success' : 'banner-error'}`}>
+                {verifyResult.ok ? (
+                  <span>
+                    <strong>Chain verified:</strong> {verifyResult.length} entries checked;{' '}
+                    {verifyResult.checkpoints} checkpoints{' '}
+                    {verifyResult.checkpoints_ok ? 'valid' : 'INVALID'}.
+                  </span>
+                ) : (
+                  <span>
+                    <strong>Chain broken at ID #{verifyResult.first_bad_id}:</strong>{' '}
+                    {verifyResult.reason}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {auditLog ? (
+              <div className="table-wrap">
+                <table className="hud-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Time</th>
+                      <th>Event</th>
+                      <th>Checkpoint</th>
+                      <th>Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(auditLog.entries || []).slice().reverse().map((entry) => (
                       <tr key={entry.id}>
-                        <td className="tabular">{entry.id}</td>
-                        <td className="tabular">
+                        <td className="font-mono">#{entry.id}</td>
+                        <td className="font-mono">
                           {new Date(entry.ts * 1000).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -382,27 +446,34 @@ export default function AuditMerkleView() {
                           })}
                         </td>
                         <td>
-                          <strong title={entry.type}>{humanize(entry.type)}</strong>
-                          {entry.data && Object.keys(entry.data).length > 0 && (
-                            <div className="font-mono muted log-data">{JSON.stringify(entry.data)}</div>
+                          <strong>{entry.type}</strong>
+                          <div className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {JSON.stringify(entry.data)}
+                          </div>
+                        </td>
+                        <td>
+                          {entry.checkpoint ? (
+                            <StatusBadge label="Signed Ckpt" tone="violet" />
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)' }}>—</span>
                           )}
                         </td>
-                        <td>{entry.checkpoint ? <StatusBadge label="Signed" tone="violet" /> : <span className="muted">–</span>}</td>
                         <td>
                           <HashText value={entry.hash} />
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="muted" style={{ margin: 0 }}>
-              Sign in as an analyst or administrator to see the event log.
-            </p>
-          )}
-        </div>
-      </GlassCard>
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                Sign in as an analyst or admin to inspect the live audit chain.
+              </p>
+            )}
+          </div>
+        </GlassCard>
+      </div>
     </NavShell>
   );
 }

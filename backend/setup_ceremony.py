@@ -13,6 +13,7 @@ from typing import Any
 import qrcode
 
 from backend import auth
+from backend import analytics
 from backend import crypto_core as cc
 from backend import database as db
 from backend import session_state as ss
@@ -177,6 +178,7 @@ def run(
                 "INSERT OR REPLACE INTO reports (epoch, kind, json) VALUES (?, ?, ?)",
                 (epoch, "fairness", json.dumps(fairness, separators=(",", ":"))),
             )
+            analytics.persist_and_compute_all(conn, epoch, bank, papers)
             db.set_meta(conn, "state", "BANK_LOCKED")
             audit_logger.append(
                 conn,

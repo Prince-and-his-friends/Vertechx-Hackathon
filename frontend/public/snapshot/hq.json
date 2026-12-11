@@ -1,6 +1,6 @@
 {
   "status": {
-    "epoch": 7,
+    "epoch": 1,
     "state": "RELEASE_OPEN",
     "active_version": 1,
     "timelock": false,
@@ -8,29 +8,63 @@
     "r0": 14892110,
     "server_time": 1796880120,
     "threshold": 3,
-    "quorum": { "release": 3, "archive": 0, "switch": 0 },
+    "quorum": {
+      "release": 3,
+      "archive": 0,
+      "switch": 0
+    },
     "tokens_ready": true,
     "archive_open": false,
     "tamper": "off"
   },
   "fairness": {
-    "epoch": 7,
+    "epoch": 1,
     "versions": {
       "1": {
         "theta": {
-          "-1": { "min": 27.9, "max": 28.28, "spread": 0.38 },
-          "0": { "min": 45.1, "max": 45.49, "spread": 0.39 },
-          "1": { "min": 66.2, "max": 66.61, "spread": 0.41 }
+          "-1": {
+            "min": 26.5883,
+            "max": 27.0654,
+            "mean": 26.817,
+            "spread": 0.4771
+          },
+          "0": {
+            "min": 45.0243,
+            "max": 45.4894,
+            "mean": 45.2514,
+            "spread": 0.4651
+          },
+          "1": {
+            "min": 63.3643,
+            "max": 63.8439,
+            "mean": 63.6023,
+            "spread": 0.4797
+          }
         },
-        "swaps_used": 1420
+        "swaps_used": 1074
       },
       "2": {
         "theta": {
-          "-1": { "min": 28.0, "max": 28.42, "spread": 0.42 },
-          "0": { "min": 45.05, "max": 45.47, "spread": 0.42 },
-          "1": { "min": 66.1, "max": 66.54, "spread": 0.44 }
+          "-1": {
+            "min": 26.0346,
+            "max": 26.5083,
+            "mean": 26.2808,
+            "spread": 0.4737
+          },
+          "0": {
+            "min": 44.33,
+            "max": 44.8037,
+            "mean": 44.5797,
+            "spread": 0.4737
+          },
+          "1": {
+            "min": 62.7761,
+            "max": 63.2549,
+            "mean": 63.0199,
+            "spread": 0.4788
+          }
         },
-        "swaps_used": 1385
+        "swaps_used": 1162
       }
     },
     "constraints": {
@@ -43,19 +77,930 @@
     },
     "setter_exposure": {
       "1": [
-        { "setter": 1, "max_in_any_paper": 5 },
-        { "setter": 2, "max_in_any_paper": 6 },
-        { "setter": 3, "max_in_any_paper": 5 },
-        { "setter": 4, "max_in_any_paper": 6 },
-        { "setter": 5, "max_in_any_paper": 5 }
+        {
+          "setter": 1,
+          "max_in_any_paper": 6,
+          "total_contributions": 2254,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 2,
+          "max_in_any_paper": 6,
+          "total_contributions": 2250,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 3,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 4,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 5,
+          "max_in_any_paper": 6,
+          "total_contributions": 2251,
+          "papers_represented_in": 500,
+          "bank_questions": 75
+        },
+        {
+          "setter": 6,
+          "max_in_any_paper": 6,
+          "total_contributions": 2243,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 7,
+          "max_in_any_paper": 6,
+          "total_contributions": 2248,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 8,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 493,
+          "bank_questions": 75
+        },
+        {
+          "setter": 9,
+          "max_in_any_paper": 6,
+          "total_contributions": 2251,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 10,
+          "max_in_any_paper": 6,
+          "total_contributions": 2254,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 11,
+          "max_in_any_paper": 6,
+          "total_contributions": 2247,
+          "papers_represented_in": 495,
+          "bank_questions": 75
+        },
+        {
+          "setter": 12,
+          "max_in_any_paper": 6,
+          "total_contributions": 2256,
+          "papers_represented_in": 495,
+          "bank_questions": 75
+        },
+        {
+          "setter": 13,
+          "max_in_any_paper": 6,
+          "total_contributions": 2251,
+          "papers_represented_in": 496,
+          "bank_questions": 75
+        },
+        {
+          "setter": 14,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 15,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 16,
+          "max_in_any_paper": 6,
+          "total_contributions": 2246,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 17,
+          "max_in_any_paper": 6,
+          "total_contributions": 2247,
+          "papers_represented_in": 500,
+          "bank_questions": 75
+        },
+        {
+          "setter": 18,
+          "max_in_any_paper": 6,
+          "total_contributions": 2253,
+          "papers_represented_in": 496,
+          "bank_questions": 75
+        },
+        {
+          "setter": 19,
+          "max_in_any_paper": 6,
+          "total_contributions": 2250,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 20,
+          "max_in_any_paper": 6,
+          "total_contributions": 2248,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        }
       ],
       "2": [
-        { "setter": 21, "max_in_any_paper": 5 },
-        { "setter": 22, "max_in_any_paper": 5 },
-        { "setter": 23, "max_in_any_paper": 6 }
+        {
+          "setter": 21,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 22,
+          "max_in_any_paper": 6,
+          "total_contributions": 2247,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 23,
+          "max_in_any_paper": 6,
+          "total_contributions": 2250,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 24,
+          "max_in_any_paper": 6,
+          "total_contributions": 2254,
+          "papers_represented_in": 496,
+          "bank_questions": 75
+        },
+        {
+          "setter": 25,
+          "max_in_any_paper": 6,
+          "total_contributions": 2251,
+          "papers_represented_in": 495,
+          "bank_questions": 75
+        },
+        {
+          "setter": 26,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 500,
+          "bank_questions": 75
+        },
+        {
+          "setter": 27,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        },
+        {
+          "setter": 28,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 29,
+          "max_in_any_paper": 6,
+          "total_contributions": 2244,
+          "papers_represented_in": 495,
+          "bank_questions": 75
+        },
+        {
+          "setter": 30,
+          "max_in_any_paper": 6,
+          "total_contributions": 2253,
+          "papers_represented_in": 500,
+          "bank_questions": 75
+        },
+        {
+          "setter": 31,
+          "max_in_any_paper": 6,
+          "total_contributions": 2248,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 32,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 33,
+          "max_in_any_paper": 6,
+          "total_contributions": 2255,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 34,
+          "max_in_any_paper": 6,
+          "total_contributions": 2247,
+          "papers_represented_in": 499,
+          "bank_questions": 75
+        },
+        {
+          "setter": 35,
+          "max_in_any_paper": 6,
+          "total_contributions": 2246,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 36,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 496,
+          "bank_questions": 75
+        },
+        {
+          "setter": 37,
+          "max_in_any_paper": 6,
+          "total_contributions": 2249,
+          "papers_represented_in": 496,
+          "bank_questions": 75
+        },
+        {
+          "setter": 38,
+          "max_in_any_paper": 6,
+          "total_contributions": 2252,
+          "papers_represented_in": 493,
+          "bank_questions": 75
+        },
+        {
+          "setter": 39,
+          "max_in_any_paper": 6,
+          "total_contributions": 2253,
+          "papers_represented_in": 497,
+          "bank_questions": 75
+        },
+        {
+          "setter": 40,
+          "max_in_any_paper": 6,
+          "total_contributions": 2248,
+          "papers_represented_in": 498,
+          "bank_questions": 75
+        }
+      ],
+      "all": [
+        {
+          "setter": 1,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2254,
+          "v2_contributions": 0,
+          "total_contributions": 2254,
+          "v1_papers": 497,
+          "v2_papers": 0,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 2,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2250,
+          "v2_contributions": 0,
+          "total_contributions": 2250,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 3,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2249,
+          "v2_contributions": 0,
+          "total_contributions": 2249,
+          "v1_papers": 497,
+          "v2_papers": 0,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 4,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2249,
+          "v2_contributions": 0,
+          "total_contributions": 2249,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 5,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2251,
+          "v2_contributions": 0,
+          "total_contributions": 2251,
+          "v1_papers": 500,
+          "v2_papers": 0,
+          "papers_represented_in": 500,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 6,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2243,
+          "v2_contributions": 0,
+          "total_contributions": 2243,
+          "v1_papers": 499,
+          "v2_papers": 0,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 7,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2248,
+          "v2_contributions": 0,
+          "total_contributions": 2248,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 8,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2252,
+          "v2_contributions": 0,
+          "total_contributions": 2252,
+          "v1_papers": 493,
+          "v2_papers": 0,
+          "papers_represented_in": 493,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 9,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2251,
+          "v2_contributions": 0,
+          "total_contributions": 2251,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 10,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2254,
+          "v2_contributions": 0,
+          "total_contributions": 2254,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 11,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2247,
+          "v2_contributions": 0,
+          "total_contributions": 2247,
+          "v1_papers": 495,
+          "v2_papers": 0,
+          "papers_represented_in": 495,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 12,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2256,
+          "v2_contributions": 0,
+          "total_contributions": 2256,
+          "v1_papers": 495,
+          "v2_papers": 0,
+          "papers_represented_in": 495,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 13,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2251,
+          "v2_contributions": 0,
+          "total_contributions": 2251,
+          "v1_papers": 496,
+          "v2_papers": 0,
+          "papers_represented_in": 496,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 14,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2249,
+          "v2_contributions": 0,
+          "total_contributions": 2249,
+          "v1_papers": 499,
+          "v2_papers": 0,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 15,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2252,
+          "v2_contributions": 0,
+          "total_contributions": 2252,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 16,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2246,
+          "v2_contributions": 0,
+          "total_contributions": 2246,
+          "v1_papers": 497,
+          "v2_papers": 0,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 17,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2247,
+          "v2_contributions": 0,
+          "total_contributions": 2247,
+          "v1_papers": 500,
+          "v2_papers": 0,
+          "papers_represented_in": 500,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 18,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2253,
+          "v2_contributions": 0,
+          "total_contributions": 2253,
+          "v1_papers": 496,
+          "v2_papers": 0,
+          "papers_represented_in": 496,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 19,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2250,
+          "v2_contributions": 0,
+          "total_contributions": 2250,
+          "v1_papers": 498,
+          "v2_papers": 0,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 20,
+          "group": "A",
+          "bank_questions": 75,
+          "v1_contributions": 2248,
+          "v2_contributions": 0,
+          "total_contributions": 2248,
+          "v1_papers": 497,
+          "v2_papers": 0,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 6,
+          "v2_max_in_paper": 0,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 21,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2249,
+          "total_contributions": 2249,
+          "v1_papers": 0,
+          "v2_papers": 499,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 22,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2247,
+          "total_contributions": 2247,
+          "v1_papers": 0,
+          "v2_papers": 498,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 23,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2250,
+          "total_contributions": 2250,
+          "v1_papers": 0,
+          "v2_papers": 498,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 24,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2254,
+          "total_contributions": 2254,
+          "v1_papers": 0,
+          "v2_papers": 496,
+          "papers_represented_in": 496,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 25,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2251,
+          "total_contributions": 2251,
+          "v1_papers": 0,
+          "v2_papers": 495,
+          "papers_represented_in": 495,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 26,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2252,
+          "total_contributions": 2252,
+          "v1_papers": 0,
+          "v2_papers": 500,
+          "papers_represented_in": 500,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 27,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2249,
+          "total_contributions": 2249,
+          "v1_papers": 0,
+          "v2_papers": 498,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 28,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2252,
+          "total_contributions": 2252,
+          "v1_papers": 0,
+          "v2_papers": 497,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 29,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2244,
+          "total_contributions": 2244,
+          "v1_papers": 0,
+          "v2_papers": 495,
+          "papers_represented_in": 495,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 30,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2253,
+          "total_contributions": 2253,
+          "v1_papers": 0,
+          "v2_papers": 500,
+          "papers_represented_in": 500,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 31,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2248,
+          "total_contributions": 2248,
+          "v1_papers": 0,
+          "v2_papers": 499,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 32,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2252,
+          "total_contributions": 2252,
+          "v1_papers": 0,
+          "v2_papers": 499,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 33,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2255,
+          "total_contributions": 2255,
+          "v1_papers": 0,
+          "v2_papers": 497,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 34,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2247,
+          "total_contributions": 2247,
+          "v1_papers": 0,
+          "v2_papers": 499,
+          "papers_represented_in": 499,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 35,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2246,
+          "total_contributions": 2246,
+          "v1_papers": 0,
+          "v2_papers": 497,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 36,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2249,
+          "total_contributions": 2249,
+          "v1_papers": 0,
+          "v2_papers": 496,
+          "papers_represented_in": 496,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 37,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2249,
+          "total_contributions": 2249,
+          "v1_papers": 0,
+          "v2_papers": 496,
+          "papers_represented_in": 496,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 38,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2252,
+          "total_contributions": 2252,
+          "v1_papers": 0,
+          "v2_papers": 493,
+          "papers_represented_in": 493,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 39,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2253,
+          "total_contributions": 2253,
+          "v1_papers": 0,
+          "v2_papers": 497,
+          "papers_represented_in": 497,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        },
+        {
+          "setter": 40,
+          "group": "B",
+          "bank_questions": 75,
+          "v1_contributions": 0,
+          "v2_contributions": 2248,
+          "total_contributions": 2248,
+          "v1_papers": 0,
+          "v2_papers": 498,
+          "papers_represented_in": 498,
+          "v1_max_in_paper": 0,
+          "v2_max_in_paper": 6,
+          "max_in_any_paper": 6,
+          "status": "OK"
+        }
       ]
     },
-    "sensitivity": { "worst": { "-1": 0.43, "0": 0.45, "1": 0.47 }, "runs": 20 }
+    "setter_summary": {
+      "total_setters": 40,
+      "contributing_setters": 40,
+      "bank_questions_total": 3000,
+      "total_assignments": 90000,
+      "target_per_setter": 2250.0,
+      "min_contributions": 2243,
+      "max_contributions": 2256,
+      "zero_contribution_setters": [],
+      "max_in_any_paper": 6
+    },
+    "validation": {
+      "papers_validated": 1000,
+      "papers_passing": 1000,
+      "papers_failing": 0,
+      "bank_questions_validated": 3000,
+      "total_assignments": 90000,
+      "contributing_setters": 40,
+      "missing_setters": [],
+      "max_observed_spread": 0.4797,
+      "avg_observed_spread": 0.4747,
+      "target_spread": 0.5,
+      "dataset_version": 1,
+      "calculated_at": "2026-12-11T00:54:17Z",
+      "empirical_student_data": false
+    },
+    "sensitivity": {
+      "worst": {
+        "-1": 3.9005,
+        "0": 4.3056,
+        "1": 4.0271
+      },
+      "runs": 20,
+      "mode": "MONTE_CARLO_SIMULATION",
+      "empirical": false,
+      "perturbation": "Uniform(-0.5, +0.5) difficulty noise"
+    },
+    "calculated_at": "2026-12-11T00:54:17Z"
   },
   "anchor": {
     "epoch": 7,
@@ -67,7 +1012,7 @@
     "audit_fpr": "C912-0B4E-55A3-11F8",
     "r0": 14892110,
     "chain_head": "44bc9012de34fa567890bcdef123456789abcdef0123456789abcdef01234567",
-    "external_ref": "https://gist.github.com/example/ghost-paper-anchor"
+    "external_ref": "https://gist.github.com/example/sealvault-anchor"
   },
   "codes": {
     "center": 401,
@@ -78,5 +1023,6 @@
     "bytes": 116,
     "chars": 155,
     "voice_chars": 36
-  }
+  },
+  "epoch": 1
 }

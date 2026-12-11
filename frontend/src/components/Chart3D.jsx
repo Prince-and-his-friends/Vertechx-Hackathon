@@ -91,7 +91,7 @@ export function Chart3D({ legend = [], ...props }) {
               </span>
             ))}
           </div>
-          {!flat && <span className="chart3d-hint">Drag to rotate · double-click to reset</span>}
+          {!flat && <span className="chart3d-hint">Drag to rotate · scroll / + − to zoom · double-click to reset</span>}
         </div>
       )}
     </div>

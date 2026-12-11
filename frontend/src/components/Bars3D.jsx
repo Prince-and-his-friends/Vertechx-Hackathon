@@ -200,7 +200,7 @@ function createChart(host, cfg) {
   const valEls = showValues ? bars.map(() => labels.appendChild(node('chart3d-label value'))) : null;
 
   // ---- Camera ----
-  const cam = { az: AZ0, el: EL0 };
+  const cam = { az: AZ0, el: EL0, zoom: 1.0 };
   let camTween = null;
   const target = new Vector3(0, H * 0.4, 0);
   const corners = [];
@@ -208,6 +208,17 @@ function createChart(host, cfg) {
   const tmp = new Vector3();
 
   const place = (dist) => {
+    const effDist = dist / cam.zoom;
+    const ce = Math.cos(cam.el);
+    camera.position.set(
+      target.x + effDist * Math.sin(cam.az) * ce,
+      target.y + effDist * Math.sin(cam.el),
+      target.z + effDist * Math.cos(cam.az) * ce,
+    );
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+  };
+  const fits = (dist) => {
     const ce = Math.cos(cam.el);
     camera.position.set(
       target.x + dist * Math.sin(cam.az) * ce,
@@ -216,9 +227,6 @@ function createChart(host, cfg) {
     );
     camera.lookAt(target);
     camera.updateMatrixWorld();
-  };
-  const fits = (dist) => {
-    place(dist);
     for (const p of corners) {
       tmp.copy(p).project(camera);
       if (tmp.z < -1 || tmp.z > 1 || tmp.x < -0.84 || tmp.x > 0.7 || tmp.y > 0.84 || tmp.y < -0.78) return false;
@@ -352,6 +360,9 @@ function createChart(host, cfg) {
       const k = easeInOut(t);
       cam.az = camTween.az0 + (camTween.az1 - camTween.az0) * k;
       cam.el = camTween.el0 + (camTween.el1 - camTween.el0) * k;
+      if (camTween.z0 != null && camTween.z1 != null) {
+        cam.zoom = camTween.z0 + (camTween.z1 - camTween.z0) * k;
+      }
       if (t >= 1) camTween = null;
       else moving = true;
     }
@@ -481,9 +492,65 @@ function createChart(host, cfg) {
     if (!drag) setHovered(-1);
   };
   const onDbl = () => {
-    camTween = { az0: cam.az, el0: cam.el, az1: AZ0, el1: EL0, t0: performance.now(), dur: 600 };
+    camTween = { az0: cam.az, el0: cam.el, z0: cam.zoom, az1: AZ0, el1: EL0, z1: 1.0, t0: performance.now(), dur: 600 };
     invalidate();
   };
+  const onWheel = (e) => {
+    e.preventDefault();
+    camTween = null;
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    cam.zoom = clamp(cam.zoom * factor, 0.55, 2.6);
+    if (hovered >= 0) updateTip();
+    invalidate();
+  };
+  const zoomBy = (factor) => {
+    camTween = null;
+    cam.zoom = clamp(cam.zoom * factor, 0.55, 2.6);
+    if (hovered >= 0) updateTip();
+    invalidate();
+  };
+  const resetView = () => {
+    onDbl();
+  };
+
+  // Native Three.js HUD zoom/reset controls inside viewport
+  const zoomBar = node('chart3d-zoom-bar');
+  const zInBtn = document.createElement('button');
+  zInBtn.type = 'button';
+  zInBtn.className = 'chart3d-zoom-btn';
+  zInBtn.textContent = '+';
+  zInBtn.title = 'Zoom in';
+  zInBtn.setAttribute('aria-label', 'Zoom in 3D view');
+  zInBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    zoomBy(1.18);
+  });
+
+  const zOutBtn = document.createElement('button');
+  zOutBtn.type = 'button';
+  zOutBtn.className = 'chart3d-zoom-btn';
+  zOutBtn.textContent = '−';
+  zOutBtn.title = 'Zoom out';
+  zOutBtn.setAttribute('aria-label', 'Zoom out 3D view');
+  zOutBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    zoomBy(0.85);
+  });
+
+  const zResetBtn = document.createElement('button');
+  zResetBtn.type = 'button';
+  zResetBtn.className = 'chart3d-zoom-btn';
+  zResetBtn.textContent = 'Reset';
+  zResetBtn.title = 'Reset camera (or double-click)';
+  zResetBtn.setAttribute('aria-label', 'Reset 3D camera');
+  zResetBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    resetView();
+  });
+
+  zoomBar.append(zInBtn, zOutBtn, zResetBtn);
+  host.append(zoomBar);
+
   const onLost = (e) => e.preventDefault();
   const onRestored = () => invalidate();
 
@@ -493,6 +560,7 @@ function createChart(host, cfg) {
   canvas.addEventListener('pointercancel', onUp);
   canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('dblclick', onDbl);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
 
@@ -531,6 +599,7 @@ function createChart(host, cfg) {
       canvas.removeEventListener('pointercancel', onUp);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('dblclick', onDbl);
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       owned.forEach((o) => o.dispose());
@@ -539,6 +608,7 @@ function createChart(host, cfg) {
       canvas.remove();
       labels.remove();
       tip.remove();
+      zoomBar.remove();
       delete host.dataset.drag;
     },
   };

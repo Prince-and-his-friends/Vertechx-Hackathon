@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import hashlib
 import importlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+
+from backend import analytics, auth
 
 try:
     from backend import merkle_ledger
@@ -212,4 +215,120 @@ def get_merkle_proof(c: int, v: int) -> dict[str, Any]:
         }
     finally:
         conn.close()
+
+
+def _load_report(conn, epoch: int, kind: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT json FROM reports WHERE epoch = ? AND kind = ? LIMIT 1",
+        (epoch, kind),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        return json.loads(row["json"])
+    except (TypeError, json.JSONDecodeError):
+        return None
+
+
+@router.get("/analytics/dashboard")
+def get_analytics_dashboard() -> dict[str, Any]:
+    """Return cached Model 1..4 analytics payload for the active epoch."""
+    conn = _get_conn()
+    try:
+        epoch = _active_epoch(conn)
+        fairness = _load_report(conn, epoch, "fairness")
+        difficulty = _load_report(conn, epoch, "difficulty_analytics")
+        similarity = _load_report(conn, epoch, "pairwise_similarity")
+
+        # Auto-hydrate from persisted non-secret SQL tables if missing in cache
+        if (difficulty is None or similarity is None):
+            has_tbl = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_stats'"
+            ).fetchone()
+            if has_tbl is not None:
+                q_cnt = conn.execute("SELECT COUNT(*) FROM question_stats WHERE epoch = ?", (epoch,)).fetchone()[0]
+                p_cnt = conn.execute("SELECT COUNT(*) FROM paper_qids WHERE epoch = ?", (epoch,)).fetchone()[0]
+                if q_cnt > 0 and p_cnt > 0:
+                    conn.close()
+                    res = analytics.recompute_from_db(epoch=epoch)
+                    difficulty = res.get("difficulty")
+                    similarity = res.get("similarity")
+                    conn = _get_conn()
+
+        return {
+            "epoch": epoch,
+            "fairness": fairness,
+            "difficulty": difficulty or {"epoch": epoch, "available": False, "reason": "Difficulty analytics unavailable."},
+            "similarity": similarity or {"epoch": epoch, "available": False, "reason": "Pairwise similarity unavailable."},
+            "progress": analytics.get_progress(),
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/analytics/difficulty")
+def get_analytics_difficulty() -> dict[str, Any]:
+    """Return Model 3: Teacher-assigned vs computational difficulty analytics."""
+    conn = _get_conn()
+    try:
+        epoch = _active_epoch(conn)
+        rep = _load_report(conn, epoch, "difficulty_analytics")
+        if rep is None:
+            return {"epoch": epoch, "available": False, "reason": "Difficulty analytics not computed yet."}
+        return rep
+    finally:
+        conn.close()
+
+
+@router.get("/analytics/similarity")
+def get_analytics_similarity() -> dict[str, Any]:
+    """Return Model 4: Complete 499,500-pair similarity analytics."""
+    conn = _get_conn()
+    try:
+        epoch = _active_epoch(conn)
+        rep = _load_report(conn, epoch, "pairwise_similarity")
+        if rep is None:
+            return {"epoch": epoch, "available": False, "reason": "Pairwise similarity not computed yet."}
+        return rep
+    finally:
+        conn.close()
+
+
+@router.get("/analytics/similarity/paper/{c}/{v}")
+def get_single_paper_similarity(c: int, v: int) -> dict[str, Any]:
+    """Return exact 999 peer similarity measurements for paper (c, v)."""
+    if not (1 <= c <= 500) or v not in (1, 2):
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "NOT_FOUND", "message": "Center must be 1..500 and version 1 or 2"},
+        )
+    conn = _get_conn()
+    try:
+        epoch = _active_epoch(conn)
+        return analytics.compute_single_paper_similarity(conn, epoch, c, v)
+    finally:
+        conn.close()
+
+
+@router.get("/analytics/progress")
+def get_analytics_progress() -> dict[str, Any]:
+    """Return live batch computation progress for pairwise paper similarity."""
+    return analytics.get_progress()
+
+
+@router.post("/analytics/recompute")
+def recompute_analytics(
+    background_tasks: BackgroundTasks,
+    _admin: dict = Depends(auth.require_admin),
+) -> dict[str, Any]:
+    """Trigger background recomputation of Model 3 and Model 4 analytics from SQL tables."""
+    conn = _get_conn()
+    try:
+        epoch = _active_epoch(conn)
+    finally:
+        conn.close()
+
+    analytics._set_progress(epoch=epoch, status="QUEUED", processed=0, total=499500, batches=[])
+    background_tasks.add_task(analytics.recompute_from_db, epoch)
+    return {"status": "QUEUED", "epoch": epoch}
 

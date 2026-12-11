@@ -233,3 +233,110 @@ test('auth session storage clears expired tokens and supports logout', () => {
   api.clearAuthSession();
   expect(api.getAuthSession().token).toBe(null);
 });
+
+test('auto-fallback triggers on 503 BACKEND_OFFLINE while real 401 errors are preserved', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    api.setMockModePreference(false);
+    expect(api.isMockMode()).toBe(false);
+
+    // 401 business error must NOT trigger offline demo fallback
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: { error: 'NOT_AUTHENTICATED', message: 'Bad pass' } }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    await expect(api.login('admin', 'wrong')).rejects.toMatchObject({ code: 'NOT_AUTHENTICATED' });
+    expect(api.isMockMode()).toBe(false);
+
+    // 503 BACKEND_OFFLINE triggers automatic fallback to Interactive Demo mode
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: { error: 'BACKEND_OFFLINE', message: 'Tunnel offline' } }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const status = await api.getStatus();
+    expect(status.threshold).toBe(3);
+    expect(api.isMockMode()).toBe(true);
+    expect(api.getDemoReason()).toBe('offline');
+    expect(api.getFallbackNotice()).toContain('Interactive Demo');
+  } finally {
+    globalThis.fetch = originalFetch;
+    api.setMockModePreference(true);
+    api.clearFallbackNotice();
+  }
+});
+
+test('deterministic offline baseline provides 40 setters (90,000 assignments), 1,000 papers validated, 3,000 difficulty items, and 499,500 pairs', async () => {
+  api.setMockModePreference(true);
+  const dash = await api.getAnalyticsDashboard();
+  expect(dash.fairness.validation.papers_validated).toBe(1000);
+  expect(dash.fairness.validation.papers_passing).toBe(1000);
+  expect(dash.fairness.validation.papers_failing).toBe(0);
+  expect(dash.fairness.sensitivity.mode).toBe('MONTE_CARLO_SIMULATION');
+  expect(dash.fairness.setter_exposure.all.length).toBe(40);
+  const sum = dash.fairness.setter_exposure.all.reduce((a, s) => a + s.total_contributions, 0);
+  expect(sum).toBe(90000);
+  expect(dash.difficulty.metrics.total_questions).toBe(3000);
+  expect(dash.difficulty.points.length).toBe(3000);
+  expect(dash.similarity.unique_pairs_evaluated).toBe(499500);
+
+  const single = await api.getSinglePaperSimilarity(1, 1);
+  expect(single.available).toBe(true);
+  expect(single.peers_compared).toBe(999);
+});
+
+test('manual demo toggle, tunnel URL validation, and connectLiveBackend behavior', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    expect(() => api.setBackendUrl('http://insecure.trycloudflare.com')).toThrow();
+    expect(() => api.setBackendUrl('https://ok.trycloudflare.com/?x=1')).toThrow();
+
+    api.switchToDemoMode();
+    expect(api.isMockMode()).toBe(true);
+    expect(api.getDemoReason()).toBe('manual');
+
+    // Connecting when server returns 503 keeps demo mode active cleanly
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: { error: 'BACKEND_OFFLINE', message: 'Offline' } }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const failRes = await api.connectLiveBackend();
+    expect(failRes.ok).toBe(false);
+    expect(api.isMockMode()).toBe(true);
+
+    // Connecting when server returns 200 ok switches cleanly back to live mode
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const okRes = await api.connectLiveBackend();
+    expect(okRes.ok).toBe(true);
+    expect(api.isMockMode()).toBe(false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    api.setMockModePreference(true);
+    api.clearFallbackNotice();
+  }
+});
+
+test('deterministic offline baseline provides 40 setters (90,000 assignments), 1,000 papers validated, 3,000 difficulty items, and 499,500 pairs', async () => {
+  api.setMockModePreference(true);
+  const dash = await api.getAnalyticsDashboard();
+  expect(dash.fairness.validation.papers_validated).toBe(1000);
+  expect(dash.fairness.validation.papers_passing).toBe(1000);
+  expect(dash.fairness.validation.papers_failing).toBe(0);
+  expect(dash.fairness.sensitivity.mode).toBe('MONTE_CARLO_SIMULATION');
+  expect(dash.fairness.setter_exposure.all.length).toBe(40);
+  const sum = dash.fairness.setter_exposure.all.reduce((a, s) => a + s.total_contributions, 0);
+  expect(sum).toBe(90000);
+  expect(dash.difficulty.metrics.total_questions).toBe(3000);
+  expect(dash.difficulty.points.length).toBe(3000);
+  expect(dash.similarity.unique_pairs_evaluated).toBe(499500);
+
+  const single = await api.getSinglePaperSimilarity(1, 1);
+  expect(single.available).toBe(true);
+  expect(single.peers_compared).toBe(999);
+});
