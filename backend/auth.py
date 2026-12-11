@@ -15,7 +15,34 @@ from backend import database as db
 from backend import session_state as ss
 
 BEARER_TTL_S = 8 * 3600
-_TOKEN_SECRET = secrets.token_bytes(32)
+
+
+def _get_token_secret() -> bytes:
+    """Return persistent HMAC signing secret from AUTH_TOKEN_SECRET env/.env or active DB meta."""
+    cfg_secret = (db.get_setting("AUTH_TOKEN_SECRET") or "").strip()
+    if cfg_secret:
+        return hashlib.sha256(cfg_secret.encode("utf-8")).digest()
+    conn = db.get_conn()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'auth_token_secret'").fetchone()
+        if row is not None and row["value"]:
+            try:
+                return bytes.fromhex(str(row["value"]))
+            except ValueError:
+                pass
+    finally:
+        conn.close()
+
+    with db.write() as wconn:
+        row = wconn.execute("SELECT value FROM meta WHERE key = 'auth_token_secret'").fetchone()
+        if row is not None and row["value"]:
+            try:
+                return bytes.fromhex(str(row["value"]))
+            except ValueError:
+                pass
+        fresh = secrets.token_bytes(32)
+        db.set_meta(wconn, "auth_token_secret", fresh.hex())
+        return fresh
 
 
 def _auth_error(status: int, code: str, message: str) -> HTTPException:
@@ -56,19 +83,20 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def ensure_users() -> None:
-    """Seed admin and analyst accounts on first run if absent in DB."""
-    inserted = False
+    """Seed admin and analyst accounts on first run and sync configured env/.env passwords."""
+    changed = False
     with db.write() as conn:
         for username, role, env_key in (
             ("admin", "admin", "ADMIN_PASSWORD"),
             ("analyst", "analyst", "ANALYST_PASSWORD"),
         ):
             row = conn.execute(
-                "SELECT username FROM users WHERE username = ?", (username,)
+                "SELECT username, scrypt_hash FROM users WHERE username = ?", (username,)
             ).fetchone()
+            configured_pw = db.get_setting(env_key) or ""
             if row is None:
-                inserted = True
-                pw = db.get_setting(env_key)
+                changed = True
+                pw = configured_pw
                 if not pw:
                     pw = secrets.token_urlsafe(16)
                     print(f"[GHOST PAPER] Generated initial {username} password: {pw}")
@@ -76,7 +104,13 @@ def ensure_users() -> None:
                     "INSERT INTO users (username, role, scrypt_hash) VALUES (?, ?, ?)",
                     (username, role, hash_password(pw)),
                 )
-    if inserted:
+            elif configured_pw and not verify_password(configured_pw, row["scrypt_hash"]):
+                changed = True
+                conn.execute(
+                    "UPDATE users SET scrypt_hash = ? WHERE username = ?",
+                    (hash_password(configured_pw), username),
+                )
+    if changed:
         clear_login_throttle()
 
 
@@ -86,7 +120,7 @@ def create_bearer_token(
     """Create an HMAC-SHA256 bearer token and its expiration timestamp."""
     expires = int(time.time()) + ttl_s
     payload = f"{role}|{username}|{expires}".encode("utf-8")
-    mac = hmac.new(_TOKEN_SECRET, payload, hashlib.sha256).digest()
+    mac = hmac.new(_get_token_secret(), payload, hashlib.sha256).digest()
     return f"{cc.b64u(payload)}.{cc.b64u(mac)}", expires
 
 
@@ -125,7 +159,7 @@ def verify_bearer(token: str) -> dict:
     except ValueError as exc:
         raise _auth_error(401, "NOT_AUTHENTICATED", "Malformed bearer token") from exc
 
-    expected_mac = hmac.new(_TOKEN_SECRET, payload, hashlib.sha256).digest()
+    expected_mac = hmac.new(_get_token_secret(), payload, hashlib.sha256).digest()
     if not hmac.compare_digest(mac, expected_mac):
         raise _auth_error(401, "NOT_AUTHENTICATED", "Invalid bearer token")
 

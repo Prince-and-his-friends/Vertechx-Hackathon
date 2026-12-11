@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from backend import database
+from backend import auth, config, database
 from backend.routers import (
     admin_routes,
     audit_routes,
@@ -25,6 +25,9 @@ DIST = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     database.init_db()  # Zaahid: create the schema (CONTRACT §8); the stub does nothing
+    cfg = config.settings()
+    if cfg.admin_password or cfg.analyst_password:
+        auth.ensure_users()
     yield
 
 

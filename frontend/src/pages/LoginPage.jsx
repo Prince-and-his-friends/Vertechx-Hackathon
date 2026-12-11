@@ -26,6 +26,7 @@ import {
   isMockMode,
   login,
   probeBackendHealth,
+  setBackendUrl,
   switchToDemoMode,
 } from '../services/api.js';
 import { ScrambleText } from '../components/ScrambleText.jsx';
@@ -565,6 +566,21 @@ export default function LoginPage() {
             <button type="submit" className="btn btn-sm btn-primary" disabled={tunnelBusy}>
               {tunnelBusy ? 'Connecting…' : 'Connect Live'}
             </button>
+            {tunnelUrl && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={tunnelBusy}
+                onClick={() => {
+                  setBackendUrl('');
+                  setTunnelUrl('');
+                  switchToDemoMode();
+                  setTunnelOpen(false);
+                }}
+              >
+                Clear
+              </button>
+            )}
           </form>
         )}
       </main>

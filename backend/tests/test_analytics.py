@@ -218,3 +218,32 @@ def test_difficulty_calibration_reproducibility_and_api_routes(tmp_path):
             os.environ.pop("ADMIN_PASSWORD", None)
         else:
             os.environ["ADMIN_PASSWORD"] = old_admin
+
+
+def test_dotenv_persistent_passwords_and_token_secret(tmp_path, monkeypatch):
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("ANALYST_PASSWORD", raising=False)
+    monkeypatch.delenv("AUTH_TOKEN_SECRET", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "ADMIN_PASSWORD=persist-admin-pw\nANALYST_PASSWORD=persist-analyst-pw\nAUTH_TOKEN_SECRET=super-persistent-test-secret-0123456789\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GHOST_DB", str(tmp_path / "persist_auth.db"))
+    monkeypatch.setenv("GHOST_ENV_FILE", str(env_file))
+
+    auth.ensure_users()
+    res = auth.authenticate_user("admin", "persist-admin-pw")
+    assert res["role"] == "admin"
+    tok = res["token"]
+    assert auth.verify_bearer(tok)["username"] == "admin"
+
+    # Changing .env password cleanly updates existing DB scrypt_hash on next ensure_users()
+    env_file.write_text(
+        "ADMIN_PASSWORD=rotated-admin-pw\nANALYST_PASSWORD=persist-analyst-pw\nAUTH_TOKEN_SECRET=super-persistent-test-secret-0123456789\n",
+        encoding="utf-8",
+    )
+    auth.ensure_users()
+    assert auth.authenticate_user("admin", "rotated-admin-pw")["role"] == "admin"
+    # Existing token minted with same persistent AUTH_TOKEN_SECRET remains valid
+    assert auth.verify_bearer(tok)["username"] == "admin"

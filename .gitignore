@@ -13,3 +13,6 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .DS_Store
+.vercel
+.env*
+!.env.example
