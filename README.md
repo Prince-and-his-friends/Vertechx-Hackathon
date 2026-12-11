@@ -1,6 +1,6 @@
-# GHOST PAPER (VertechX 14 / ASTRA 2026)
+# SealVault / GHOST PAPER (VertechX 14 / ASTRA 2026)
 
-Secure exam-paper distribution and leak attribution: 3-of-5 Shamir trustee release, offline unlock codes ($\le 200$ B), optional drand quicknet time-lock (`TIMELOCK=on`), Merkle-anchored package integrity, hash-chained audit logs, and watermark forensics.
+Secure exam-paper distribution and leak attribution: 3-of-5 Shamir trustee release, offline unlock codes ($\le 200$ B), optional drand quicknet time-lock (`TIMELOCK=on`), Merkle-anchored package integrity, hash-chained audit logs, watermark forensics, and a 4-model interactive Three.js 3D analytical suite (`https://sealvault-hq.vercel.app`).
 
 **Specs & contracts:** [`shared/CONTRACT.md`](shared/CONTRACT.md) (source of truth) · [`shared/api_contract.md`](shared/api_contract.md) · [`docs/GHOST_PAPER_spec_v6.html`](docs/GHOST_PAPER_spec_v6.html)
 
@@ -13,7 +13,9 @@ Secure exam-paper distribution and leak attribution: 3-of-5 Shamir trustee relea
 | Surface / Module | Route / Path | Responsibility |
 |---|---|---|
 | **Login Gate** | `/login` ([`LoginPage.jsx`](frontend/src/pages/LoginPage.jsx)) | Default entry gate protecting `/hq` (admin) and `/forensics`, `/audit` (analyst/admin) via [`RequireAuth.jsx`](frontend/src/components/RequireAuth.jsx); brute-force throttled via `POST /api/auth/login` |
-| **HQ Dashboard** | `/hq` ([`HQDashboard.jsx`](frontend/src/pages/HQDashboard.jsx)) | Admin console: epoch setup/reset, 3D IRT & setter fairness charts ([`Bars3D.jsx`](frontend/src/components/Bars3D.jsx)), quorum status, release code distribution, Gist anchor URL, close exam, conditional P2 time-lock demo |
+| **HQ Dashboard** | `/hq` ([`HQDashboard.jsx`](frontend/src/pages/HQDashboard.jsx)) | Admin console: epoch setup/reset, live tunnel/demo override toggle, quorum status, release code distribution, Gist anchor URL, close exam, conditional time-lock demo, and 4 interactive Three.js 3D analytical models ([`FairnessCharts.jsx`](frontend/src/components/FairnessCharts.jsx), [`Bars3D.jsx`](frontend/src/components/Bars3D.jsx), [`Difficulty3D.jsx`](frontend/src/components/Difficulty3D.jsx), [`Similarity3D.jsx`](frontend/src/components/Similarity3D.jsx)) |
+| **Backend API & Analytics** | [`backend/`](backend/main.py) · [`analytics.py`](backend/analytics.py) · [`tools/tlock/`](tools/tlock/tlock.mjs) | FastAPI routers under `/api`, SQLite WAL + non-secret indexed analytics tables (`question_stats`, `paper_qids`), `.env` config + persistent token secret, `1,000`-paper IRT generator (40 setters / 90,000 assignments) & full validator, `499,500`-pair batch similarity engine, `3`-of-`5` Shamir over $2^{521}-1$, `1,024`-leaf Merkle tree, drand quicknet bridge |
+| **Vercel Edge Proxy** | [`api/[...path].js`](api/[...path].js) · [`vercel.json`](vercel.json) | Same-origin HTTPS proxy with SSRF protection forwarding signed requests to a live tunnel (`X-Ghost-Backend-Url` / `BACKEND_TUNNEL_URL`), normalizing unreachable tunnels to `503 BACKEND_OFFLINE` for seamless interactive demo fallback |
 | **Trustee Portal** | `/trustee` ([`TrusteePortal.jsx`](frontend/src/pages/TrusteePortal.jsx)) | Mobile-first trustee card scan/paste, Ed25519 challenge-signed release shares, v1 → v2 compromise switch votes, archive quorum shares |
 | **Center PWA** | `/center/:id` ([`CenterPWA.jsx`](frontend/src/pages/CenterPWA.jsx)) | Offline-first PWA: card onboarding + PBKDF2 PIN, encrypted sync + offline Merkle/RootSig verification, airplane-mode unlock (QR / `155`-char token / `GP1` SMS / `36`-char Crockford voice code), RAM-only `90`-question view, `180`-min timer & receipt sync |
 | **Forensics Lab** | `/forensics` ([`ForensicsLab.jsx`](frontend/src/pages/ForensicsLab.jsx)) | Merkle tamper gate, pasted leak analyzer, `10` presets (`P0` + `P1`), evidence-gap attribution tiers, admin framing tamper toggle |
@@ -42,11 +44,13 @@ Open `http://localhost:8000` (single origin serving `/api` and the built PWA fro
 
 - **Frontend dev server:** `cd frontend && npm run dev` (Vite proxies `/api` to `:8000`).
 - **HTTPS for physical phones (camera QR scan & PWA install):** `cloudflared tunnel --protocol http2 --url http://localhost:8000` (start once; do not restart during judging).
-- **Environment variables:**
+- **Environment variables** (can be persisted in a gitignored `.env` file modeled on [`.env.example`](.env.example)):
   - `TIMELOCK`: `off` (default server-clock policy gate) or `on` (drand quicknet round `R0` encryption + live/uploaded BLS-verified beacon release; requires `tools/tlock` dependencies).
   - `T0_DELAY_S`: seconds until `T0` on hard reset (`180` default).
   - `TIMELOCK_DEMO_DELAY_S`: seconds ahead for `POST /api/timelock/demo` (`60` default).
-  - `ADMIN_PASSWORD` / `ANALYST_PASSWORD`: optional overrides (auto-generated once and printed on startup when unset).
+  - `ADMIN_PASSWORD` / `ANALYST_PASSWORD`: persistent credentials synced into SQLite `users` (if unset on first run, random credentials are generated and printed once to stdout).
+  - `AUTH_TOKEN_SECRET`: persistent bearer HMAC signing key across server restarts (if unset, auto-persisted in SQLite `meta`).
+  - `BACKEND_TUNNEL_URL`: optional persistent HTTPS backend tunnel URL used by `api/[...path].js` when deployed on Vercel.
   - `GHOST_DOCS`: `0`/unset hides `/api/docs` and `/api/openapi.json` (set `1` locally to enable OpenAPI UI).
   - `GHOST_DB` (`artifacts/ghost.db`), `ARTIFACTS_DIR` (`artifacts`).
 
@@ -81,7 +85,8 @@ Note on Check #14: `backend.verify_all` leaves Check #14 (`airplane-mode QR unlo
 | C2 first integration | done (`policy-gate` tagged) |
 | C3 full run | done (all automated checks green; physical-phone Check #14 recorded by team in `docs/README_zaahid.md`) |
 | P2 time-lock | done (`tools/tlock` drand quicknet bridge + `POST /api/beacon` + `/api/timelock/demo` behind `TIMELOCK=on`; live Check #7 PASS with `--timelock`) |
-| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay` (`sanmay-ui`), and `zaahid` on `main`, `bhavaneeth`, and `backup`; all automated suites passing (`pytest` `41/41`, `vitest` `21/21`, `check:vectors` `14/14`, `verify_all` `12/12` default & `13/13` `--timelock`) |
+| C4 release (`main`) | integrated from `bhavaneeth`, `prince`, `sanmay` (`sanmay-ui`), and `zaahid` on `main`, `bhavaneeth`, and `backup` |
+| SealVault 3D + Analytics | deployed on Vercel (`https://sealvault-hq.vercel.app`) with restored Three.js 3D Difficulty Balance & 40-Setter Exposure (`90,000` assignments), Teacher-vs-Computational Difficulty (`3,000` items), complete Pairwise Similarity (`499,500` pairs), Vercel proxy + auto-offline demo fallback, and persistent `.env` auth (`pytest` `45/45`, `vitest` `29/29`, `check:vectors` `14/14`, `verify_all` `12/12` default) |
 
 ---
 

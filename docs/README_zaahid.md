@@ -11,6 +11,10 @@
 - **Step B & Step C (C2/C3 targets) + C0/C1/C3 fixes + Hardening:** Merged C0 scaffold (`origin/main` at `0794e87`). Implemented `backend/database.py`, `backend/session_state.py`, `backend/auth.py` (`verify_bearer(token)` for P's routers), `backend/timelock.py`, `backend/setup_ceremony.py`, `backend/routers/auth_routes.py`, `backend/routers/release_routes.py`, and `backend/routers/admin_routes.py` using `shared/schemas.py` and `backend/config.py`. Aligned `merkle` vector keys in `backend/gen_vectors.py` / `shared/test_vectors.json` with P's `test_papers_forensics.py`. Resolved B's C1 `CROSS-TEAM REQUEST` (`T0_DELAY_S=2` race): when `TIMELOCK=off`, `setup_ceremony.run` sets `t0 = now + T0_DELAY_S` after heavy setup IO right before entering `MERKLE_ANCHORED`, and `test_crypto_release.py` uses a deterministic test clock. Fixed server-restart recovery while `QUORUM_ARMED` in `release_routes.py`, added boundary + multi-threaded SQLite WAL concurrency tests, and added `MAX_BANK_ATTEMPTS=8` retry on `generate_bank` distinctness `ValueError` (converting exhausted retries to `ConstraintFailedError` / `500 CONSTRAINT_FAILED`) per B's C3 request.
 - **Step D / P2 (`TIMELOCK=on` drand quicknet time-lock):** After C3 Check #14 passed 6/6 on physical phones and Zaahid authorized `start time lock`, implemented `tools/tlock/` (`package.json`, `package-lock.json`, live-pinned `chain_info.json`, `tlock.mjs`) pinned to `tlock-js@0.9.0` + `drand-client@1.4.2` for drand quicknet (`52db9ba7...`, period `3s`, genesis `1692803367`, scheme `bls-unchained-g1-rfc9380`). Wired `backend/timelock.py` (`encrypt`, `decrypt`, `verify_beacon`, `fetch_beacon`, `chain_info`) and `backend/routers/release_routes.py` (`maybe_release()` `R0` beacon auto-fetch + `anchors.beacon` persistence across soft reset, `POST /api/timelock/demo`, `GET /api/timelock/demo/{id}`, and BLS-verified `POST /api/beacon` rejecting forged/wrong-round beacons with `422 BAD_BEACON`). Added unit + integration tests in `backend/tests/test_crypto_release.py` and verified live against quicknet on both `zaahid` and integrated `origin/backup` (`d8a74c0`).
 - **C4 Hardening & Bug Fixes:** Fixed `setup_ceremony.run` (`POST /api/admin/reset?mode=hard`) so `forensics.reset_results(conn)` clears `_TAMPER_STATE` across epochs even if tamper mode was left active before hard reset. Enforced `http`/`https` scheme + host validation in `POST /api/admin/anchor-ref` (`backend/routers/admin_routes.py`, blocking `javascript:`/`data:` URLs). Added constant-time dummy scrypt work on unknown usernames and bounded per-IP+username brute-force rate limiting (`LOGIN_MAX_FAILS=5`, `429 RATE_LIMITED` + `Retry-After`) in `backend/auth.py` + `backend/routers/auth_routes.py` (`CF-Connecting-IP` aware), plus bounded `_DEMO_ITEMS` (max `200`) in `backend/routers/release_routes.py`.
+- **SealVault Vercel Hosting, 3D Analytics Restoration & Complete Validation (`2cea432`, `8820b45`):**
+  - Integrated the full post-C4 repository state on top of `origin/main` (`c4bcda2`), preserving `7ad6a5d`'s space starfield/3-column login UI while rebranding cleanly to **SealVault** and adding the Vercel serverless SSRF-guarded proxy (`api/[...path].js`, `vercel.json`, `.vercelignore`), runtime tunnel URL config (`X-Ghost-Backend-Url`), manual Admin override (`Live Laptop` ↔ `Demo Mode`), and automatic offline detection (`503 BACKEND_OFFLINE` → Interactive Demo fallback using deterministic pre-computed epoch metrics in `frontend/src/data/deterministicAnalytics.json` and `frontend/public/snapshot/hq.json`).
+  - **Restored & Extended 4 Interactive Three.js 3D Visualizations** (`Bars3D.jsx`, `Chart3D.jsx`, `Difficulty3DCanvas.jsx`, `Difficulty3D.jsx`, `Similarity3DCanvas.jsx`, `Similarity3D.jsx`, `FairnessCharts.jsx`): added wheel + HUD zoom/reset controls; restored Difficulty Balance (`Bars3D`, separated 1,000/1,000 paper validation vs 20-run Monte Carlo noise simulation) and Setter Exposure (`Bars3D`, unified all `40` setters `S1–S40`, exact `90,000` assignments, `<=6`/paper limit, viewport windows & 40-row table); added 3D Teacher vs Computational Difficulty scatter/column calibration (`3,000` items, affine normalization `C_cal = 1 + 0.5*(d_system - 1)`, MAE/RMSE/Pearson/Spearman, discrepancy table, honest disclosure that TF-IDF measures lexical similarity and zero empirical student logs exist); added 3D Pairwise Paper Similarity (`499,500` unique pairs computed in 4 batches, `J(A,B)` vs `O(A,B)` with `25%` overlap plane, 50×50 block overview & single-paper peer inspector).
+  - **Backend Analytics & Persistent `.env` Auth:** Added `backend/analytics.py`, non-secret SQLite tables (`question_stats`, `paper_qids`) in `backend/database.py`, `validate_all` 40-setter + 90,000-assignment invariants in `backend/paper_engine.py`, analytics routes (`/api/analytics/dashboard`, `/api/analytics/difficulty`, `/api/analytics/similarity`, `/api/analytics/similarity/paper/{c}/{v}`, `/api/analytics/progress`, `/api/analytics/recompute`) in `backend/routers/paper_routes.py`, `.env` support in `backend/config.py` + DB password sync & persistent `AUTH_TOKEN_SECRET` in `backend/auth.py`, `.env.example`, and comprehensive verification in `backend/tests/test_analytics.py`.
 
 ---
 
@@ -53,12 +57,13 @@
 | `POST /api/admin/audit-done` | `admin` | Transitions `EXAM_CLOSED` → `AUDIT_DONE` with audit checkpoint |
 | `POST /api/admin/anchor-ref` | `admin` | Saves external public Gist URL to `anchors.external_ref` |
 | `POST /api/timelock/demo`, `GET /api/timelock/demo/{id}`, `POST /api/beacon` | `admin` | P2 only; returns `404` when `TIMELOCK=off` |
+| `GET /api/analytics/dashboard`, `GET /api/analytics/difficulty`, `GET /api/analytics/similarity`, `GET /api/analytics/similarity/paper/{c}/{v}`, `GET /api/analytics/progress`, `POST /api/analytics/recompute` | public / `admin` | Non-secret indexed Model 1–4 fairness, difficulty calibration, setter distribution, 499,500-pair similarity, and live batch recompute progress |
 
 ---
 
 ## Database Tables (`backend/database.py`)
 
-`meta`, `users`, `centers`, `trustees`, `papers`, `archive`, `tokens`, `quorum_events` (stores verified signature, **never** shares), `compromise_events`, `anchors`, `reports`, `receipts`, `audit_log`, `audit_keys`, `forensic_results`.
+`meta`, `users`, `centers`, `trustees`, `papers`, `archive`, `tokens`, `quorum_events` (stores verified signature, **never** shares), `compromise_events`, `anchors`, `reports`, `receipts`, `audit_log`, `audit_keys`, `forensic_results`, `question_stats` (sanitized ratings/scores without stems/keys), `paper_qids` (canonical paper–question ID map without permutations).
 
 ---
 
@@ -72,7 +77,9 @@
   - `TIMELOCK` (default `off`; set `on` for live drand quicknet encryption + `R0` beacon gating)
   - `T0_DELAY_S` (default `180`)
   - `TIMELOCK_DEMO_DELAY_S` (default `60`, lock horizon for `POST /api/timelock/demo`)
-  - `ADMIN_PASSWORD` / `ANALYST_PASSWORD` (if unset on first run, random passwords are generated and printed once to stdout)
+  - `ADMIN_PASSWORD` / `ANALYST_PASSWORD` (read from `.env` or environment and synced cleanly into SQLite `users`; if unset on first run, random passwords are generated and printed once to stdout)
+  - `AUTH_TOKEN_SECRET` (optional `.env` / environment HMAC token signing secret; if unset, persisted once per DB inside `meta.auth_token_secret`)
+  - `BACKEND_TUNNEL_URL` (optional HTTPS tunnel target for Vercel serverless proxy `api/[...path].js`)
 
 ---
 
@@ -97,12 +104,12 @@ python -m pytest -v -s
 - **Live drand quicknet verification (on `zaahid`):**
   - `node tools/tlock/tlock.mjs info --live` matched `chain_info.json` (`52db9ba7...`, period `3s`, genesis `1692803367`, `bls-unchained-g1-rfc9380`); round-trip `encrypt` -> early `fetch-beacon` (`relay_has_beacon: false`) -> live `fetch-beacon` -> forged sig exit `2` (`BAD_BEACON`) -> wrong-round sig exit `2` (`BAD_BEACON`) -> real `decrypt` match passed.
   - FastAPI `TestClient` with `TIMELOCK=on` & `TIMELOCK_DEMO_DELAY_S=6`: `POST /api/timelock/demo` -> immediate `GET` (`locked`, `relay_has_beacon: false`) -> wait `7s` -> `GET` (`open`, `relay_has_beacon: true`, `text: "LIVE-DRAND-OK"`).
-- **C4 integration verification (`origin/main` `117b78a` + `zaahid` fixes, detached worktree):**
-  - `pytest`: **`40 passed in 41.25s`** (`22` Zaahid + `13` Prince + `5` Scaffold).
-  - `python -m backend.verify_all`: **`PASS 12 / FAIL 0 / NOT VERIFIED 2`** (`Check #7 TIMELOCK=off: policy gate`, `Check #14 manual real-phone checklist`).
-  - `python -m backend.verify_all --timelock`: **`PASS 13 / FAIL 0 / NOT VERIFIED 1`** (live drand quicknet Check #7 `R0 #34714095` BLS verified + demo open).
-  - `cd frontend && npm run build`: **built in 532ms** (PWA v2.0.0, `23` entries, `1279.75 KiB`).
-  - Zero-mock ciphertext-tamper -> Hard reset verification: **`REAL_HARD_RESET_TAMPER_CLEAR_OK`**.
+- **SealVault 3D + Complete Validation Run (latest on `zaahid`):**
+  - `python -m pytest -v`: **`45 passed`** (`4` `test_analytics.py` including `.env`/secret persistence & 499,500 conservation check, `23` `test_crypto_release.py`, `13` `test_papers_forensics.py`, `5` `test_scaffold.py`).
+  - `python -m backend.verify_all`: **`PASS 12 / FAIL 0 / NOT VERIFIED 2`** (`Check #7 TIMELOCK=off` & `Check #14 manual phone hardware`).
+  - `cd frontend && npm test && npm run check:vectors && npm run build`: Vitest **`5 files / 29 passed`**, cross-language vectors **`PASS 14 / FAIL 0`**, Vite PWA production build succeeded (`33` entries).
+  - Live deployment verified at `https://sealvault-hq.vercel.app` (`/login` HTTP `200`, Three.js 3D chunks HTTP `200`, `/api/health` offline `503 BACKEND_OFFLINE` & SSRF `400 INVALID_BACKEND_URL`).
+  - *Known visual verification gap:* Live WebGL screenshots were not captured via CLI because Playwright is not installed and Chrome remote debugging (`DevToolsActivePort`) was inactive.
 
 ---
 
